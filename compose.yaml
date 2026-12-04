@@ -1,0 +1,18 @@
+# Usage: docker compose run --rm agent "rust async programming"
+services:
+  agent:
+    build: .
+    image: research-agent:latest
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-https://ollama.example.com}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
+    # Hardening: read-only root filesystem, non-root user, no way to gain privileges.
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    pids_limit: 128
+    mem_limit: 512m
