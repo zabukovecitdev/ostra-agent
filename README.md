@@ -47,6 +47,33 @@ for r in find_research_agent("vector databases"):
 | `LL_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `LL_MAX_LINKS` | `10` | Links returned |
 
+## Docker
+
+```bash
+docker compose build
+docker compose run --rm agent "rust async programming"
+OLLAMA_MODEL=llama3.1:8b docker compose run --rm agent "kubernetes operators" -n 5 --json
+```
+
+Or without compose, with the same hardening flags:
+
+```bash
+docker build -t research-agent .
+docker run --rm \
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+  --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
+  -e OLLAMA_BASE_URL=https://ollama.example.com -e OLLAMA_MODEL=qwen3.5:9b \
+  research-agent "rust async programming"
+```
+
+Security:
+
+- **Non-root**: the image runs as UID/GID 10001 with no login shell. The app files are owned by root, so the agent can't change them.
+- **No privilege escalation**: every setuid/setgid bit is removed from the image. Compose also drops all Linux capabilities and sets `no-new-privileges`.
+- **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
+  This is a runtime setting, so use `compose.yaml` or the flags above (in Kubernetes: `readOnlyRootFilesystem: true`,
+  `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).
+
 ## Development
 
 ```bash
