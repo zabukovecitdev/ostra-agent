@@ -1,18 +1,46 @@
-# Usage: docker compose run --rm agent "rust async programming"
+# CLI:  docker compose run --rm agent "rust async programming"
+# API:  docker compose up -d api
+#       curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
+
+# Hardening shared by every service: read-only root filesystem, non-root user,
+# no way to gain privileges.
+x-hardening: &hardening
+  read_only: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m
+  pids_limit: 128
+  mem_limit: 512m
+
+x-ollama-env: &ollama-env
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-https://ollama.example.com}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
+
 services:
   agent:
+    <<: *hardening
     build: .
     image: research-agent:latest
+    profiles: [cli]
     environment:
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-https://ollama.example.com}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
-    # Hardening: read-only root filesystem, non-root user, no way to gain privileges.
-    read_only: true
-    user: "10001:10001"
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=64m
-    pids_limit: 128
-    mem_limit: 512m
+      <<: *ollama-env
+
+  api:
+    <<: *hardening
+    build: .
+    image: research-agent:latest
+    entrypoint: ["research-agent-api"]
+    command: ["--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *ollama-env
+    ports:
+      - "${API_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -37,6 +37,44 @@ for r in find_research_agent("vector databases"):
     print(r.kind, r.url, r.reason)
 ```
 
+## HTTP API (streaming)
+
+`research-agent-api` serves the agent over HTTP. Progress is streamed as
+[Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events),
+so a client sees each step as it happens and gets the links at the end.
+
+```bash
+uv run research-agent-api --host 127.0.0.1 --port 8000
+curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
+```
+
+`GET /research/stream` takes `topic` (required) and `max_links` (1 to 50, default `$LL_MAX_LINKS`).
+Events arrive in this order:
+
+| Event | Data |
+| --- | --- |
+| `status` | `{"stage": "planning"}` |
+| `plan` | `{"queries": ["rust async", ...]}` |
+| `status` | `{"stage": "searching"}` |
+| `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
+| `status` | `{"stage": "ranking"}` |
+| `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` |
+| `error` | `{"message": "..."}`, only if something failed |
+| `done` | `{}`, always last |
+
+From a browser:
+
+```js
+const es = new EventSource("/research/stream?topic=" + encodeURIComponent("vector databases"));
+es.addEventListener("search", (e) => console.log("searched", JSON.parse(e.data)));
+es.addEventListener("result", (e) => console.log(JSON.parse(e.data).resources));
+es.addEventListener("done", () => es.close()); // otherwise EventSource reconnects
+```
+
+`GET /healthz` returns `{"status": "ok"}`. Interactive docs are at `/docs`.
+The API has no authentication, so keep it on a trusted network or behind a reverse proxy.
+If that proxy is nginx, the `X-Accel-Buffering: no` header the API sends already turns off buffering.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -46,11 +84,13 @@ for r in find_research_agent("vector databases"):
 | `LL_NUM_QUERIES` | `4` | Search queries the model writes |
 | `LL_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `LL_MAX_LINKS` | `10` | Links returned |
+| `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `research-agent-api` listens |
 
 ## Docker
 
 ```bash
 docker compose build
+docker compose up -d api                      # streaming API on http://localhost:8000 (API_PORT to change)
 docker compose run --rm agent "rust async programming"
 OLLAMA_MODEL=llama3.1:8b docker compose run --rm agent "kubernetes operators" -n 5 --json
 ```
@@ -70,6 +110,7 @@ Security:
 
 - **Non-root**: the image runs as UID/GID 10001 with no login shell. The app files are owned by root, so the agent can't change them.
 - **No privilege escalation**: every setuid/setgid bit is removed from the image. Compose also drops all Linux capabilities and sets `no-new-privileges`.
+- The `api` and `agent` services share the same hardening settings in `compose.yaml`.
 - **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
   This is a runtime setting, so use `compose.yaml` or the flags above (in Kubernetes: `readOnlyRootFilesystem: true`,
   `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).

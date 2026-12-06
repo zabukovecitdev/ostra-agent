@@ -19,6 +19,7 @@ class State(TypedDict, total=False):
     topic: str
     queries: list[str]
     hits: Annotated[list[SearchHit], operator.add]
+    searched: Annotated[list[str], operator.add]
     resources: list[Resource]
 
 
@@ -62,7 +63,7 @@ def build_graph(
         return [Send("search", {"query": q}) for q in state["queries"]]
 
     def run_search(task: SearchTask) -> State:
-        return {"hits": search(task["query"], settings.results_per_query)}
+        return {"hits": search(task["query"], settings.results_per_query), "searched": [task["query"]]}
 
     def rank(state: State) -> State:
         hits = dedupe(state.get("hits", []))
@@ -91,10 +92,14 @@ def build_graph(
     return builder.compile()
 
 
+def build_ollama_graph(settings: Settings):
+    """The graph wired to the configured Ollama server and the default web search."""
+    model = make_chat_model(settings.ollama_base_url, settings.ollama_model)
+    return build_graph(OllamaPlanner(model), OllamaRanker(model), settings=settings)
+
+
 def find_research_agent(topic: str, settings: Settings | None = None) -> list[Resource]:
     """Run the agent against the configured Ollama server and return ranked resources."""
     settings = settings or Settings.from_env()
-    model = make_chat_model(settings.ollama_base_url, settings.ollama_model)
-    graph = build_graph(OllamaPlanner(model), OllamaRanker(model), settings=settings)
-    result = graph.invoke({"topic": topic})
+    result = build_ollama_graph(settings).invoke({"topic": topic})
     return result["resources"]
