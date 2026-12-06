@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowUpRight, Check, CircleAlert, Search } from 'lucide-react'
+import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useResearch, type Resource, type ResearchState, type Step } from '@/lib/research'
+import { useResearch, type Resource, type ResearchState, type Stage, type Step } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
 export default function App() {
@@ -63,8 +64,8 @@ function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> 
     <section className="mt-14 flex w-full flex-col items-center" aria-live="polite">
       {state.phase === 'running' && (
         <div className="fade-up flex flex-col items-center gap-6 py-4">
-          <div className="orb" role="status" aria-label="Researching">
-            <div className="orb-core" />
+          <div role="status">
+            <ThinkingOrb state={orbStates[state.stage]} size={64} aria-label={stageLabel(state)} />
           </div>
           <p key={state.stage} className="fade-up text-muted-foreground text-sm">
             {stageLabel(state)}
@@ -86,6 +87,13 @@ function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> 
       )}
     </section>
   )
+}
+
+// Each stage of the agent gets its own orb animation.
+const orbStates: Record<Stage, OrbState> = {
+  planning: 'composing',
+  searching: 'searching',
+  ranking: 'solving',
 }
 
 function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
