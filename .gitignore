@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# The web app keeps source in web/src/lib
+!web/src/lib/

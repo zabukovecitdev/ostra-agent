@@ -75,6 +75,23 @@ es.addEventListener("done", () => es.close()); // otherwise EventSource reconnec
 The API has no authentication, so keep it on a trusted network or behind a reverse proxy.
 If that proxy is nginx, the `X-Accel-Buffering: no` header the API sends already turns off buffering.
 
+## Web app
+
+`web/` is a small React app (Vite, Tailwind, shadcn/ui): one search field, an orb while the
+agent works, each finished step as it arrives, then the list of links.
+
+```bash
+cd web
+npm install
+npm run dev          # http://localhost:5173, proxies /research to http://127.0.0.1:8000
+API_URL=http://other-host:8000 npm run dev   # point the dev proxy elsewhere
+npm run mock-api     # a fake API on port 8000 that streams canned events, for UI work
+```
+
+With Docker, `docker compose up -d web` serves the built app on http://localhost:8080
+(`WEB_PORT` to change) and proxies `/research` to the `api` service, so no CORS setup is needed.
+It runs nginx with the same hardening as the other services.
+
 ## Configuration
 
 | Variable | Default | Meaning |
