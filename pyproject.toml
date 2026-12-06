@@ -6,13 +6,16 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "ddgs>=9.16.1",
+    "fastapi>=0.165.2",
     "langchain-ollama>=1.2.0",
     "langgraph>=1.2.25",
     "pydantic>=2.14.4",
+    "uvicorn>=0.55.0",
 ]
 
 [project.scripts]
 research-agent = "research_agent.cli:main"
+research-agent-api = "research_agent.api:main"
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]
@@ -20,6 +23,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
