@@ -28,7 +28,7 @@ export default function App() {
       />
 
       <div className="mx-auto flex w-full max-w-xl flex-col items-center">
-        <form onSubmit={submit} className="fade-up flex w-full flex-col items-center gap-5">
+        <form onSubmit={submit} className="fade-up flex w-full flex-col items-center">
           <label htmlFor="topic" className="sr-only">
             Topic
           </label>
@@ -40,17 +40,31 @@ export default function App() {
               autoComplete="off"
               maxLength={300}
               value={topic}
+              disabled={running}
               onChange={(e) => setTopic(e.target.value)}
               placeholder="What do you want to learn?"
-              className="bg-card h-14 rounded-full pr-6 pl-13 text-base focus-visible:ring-ring/25 focus-visible:ring-4 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] md:text-base"
+              className="bg-card focus-visible:ring-ring/25 h-14 rounded-full pr-30 pl-13 text-base shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] focus-visible:ring-4 disabled:opacity-60 md:text-base"
             />
+            <Button
+              type="submit"
+              disabled={running || !topic.trim()}
+              className="absolute top-1/2 right-2 h-10 -translate-y-1/2 rounded-full px-5"
+            >
+              {running ? 'Searching…' : 'Search'}
+            </Button>
           </div>
-          <p className="text-muted-foreground text-center text-sm text-balance">
-            Name any topic and the agent searches the web for the best articles and documentation to learn it.
-          </p>
-          <Button type="submit" size="lg" disabled={running || !topic.trim()} className="rounded-full px-8">
-            {running ? 'Searching…' : 'Search'}
-          </Button>
+          {/* Collapses once a search starts. */}
+          <div
+            className={cn(
+              'grid w-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
+              idle ? 'mt-5 grid-rows-[1fr] opacity-100' : 'mt-0 grid-rows-[0fr] opacity-0',
+            )}
+            aria-hidden={!idle}
+          >
+            <p className="text-muted-foreground overflow-hidden text-center text-sm text-balance">
+              Name any topic and the agent searches the web for the best articles and documentation to learn it.
+            </p>
+          </div>
         </form>
 
         {!idle && <Progress key={state.topic} state={state} />}
