@@ -1,0 +1,159 @@
+import { useState, type FormEvent } from 'react'
+import { ArrowUpRight, Check, CircleAlert, Search } from 'lucide-react'
+
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { useResearch, type Resource, type ResearchState, type Step } from '@/lib/research'
+import { cn } from '@/lib/utils'
+
+export default function App() {
+  const [topic, setTopic] = useState('')
+  const { state, start } = useResearch()
+  const idle = state.phase === 'idle'
+  const running = state.phase === 'running'
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    start(topic)
+  }
+
+  return (
+    <main className="min-h-dvh px-6 pb-24">
+      {/* Shrinks once a search starts, so the form glides up to make room. */}
+      <div
+        aria-hidden
+        className="transition-[height] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        style={{ height: idle ? '30vh' : '10vh' }}
+      />
+
+      <div className="mx-auto flex w-full max-w-xl flex-col items-center">
+        <form onSubmit={submit} className="fade-up flex w-full flex-col items-center gap-5">
+          <label htmlFor="topic" className="sr-only">
+            Topic
+          </label>
+          <div className="relative w-full">
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2" />
+            <Input
+              id="topic"
+              autoFocus
+              autoComplete="off"
+              maxLength={300}
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="What do you want to learn?"
+              className="bg-card h-14 rounded-full pr-6 pl-13 text-base focus-visible:ring-ring/25 focus-visible:ring-4 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] md:text-base"
+            />
+          </div>
+          <p className="text-muted-foreground text-center text-sm text-balance">
+            Name any topic and the agent searches the web for the best articles and documentation to learn it.
+          </p>
+          <Button type="submit" size="lg" disabled={running || !topic.trim()} className="rounded-full px-8">
+            {running ? 'Searching…' : 'Search'}
+          </Button>
+        </form>
+
+        {!idle && <Progress key={state.topic} state={state} />}
+      </div>
+    </main>
+  )
+}
+
+function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> }) {
+  return (
+    <section className="mt-14 flex w-full flex-col items-center" aria-live="polite">
+      {state.phase === 'running' && (
+        <div className="fade-up flex flex-col items-center gap-6 py-4">
+          <div className="orb" role="status" aria-label="Researching">
+            <div className="orb-core" />
+          </div>
+          <p key={state.stage} className="fade-up text-muted-foreground text-sm">
+            {stageLabel(state)}
+          </p>
+        </div>
+      )}
+
+      <Steps steps={state.steps} compact={state.phase === 'done'} />
+
+      {state.phase === 'done' && <Results resources={state.resources} />}
+
+      {state.phase === 'error' && (
+        <div className="fade-up text-muted-foreground mt-8 flex items-start gap-3 text-sm">
+          <CircleAlert className="text-destructive mt-0.5 size-4 shrink-0" />
+          <p>
+            <span className="text-foreground font-medium">Something went wrong.</span> {state.message}
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
+  switch (state.stage) {
+    case 'planning':
+      return 'Planning searches'
+    case 'searching':
+      return state.total ? `Searching the web · ${state.done} of ${state.total}` : 'Searching the web'
+    case 'ranking':
+      return 'Picking the best links'
+  }
+}
+
+function Steps({ steps, compact }: { steps: Step[]; compact: boolean }) {
+  if (!steps.length) return null
+  return (
+    <ol className={cn('mt-6 w-full space-y-2 transition-opacity duration-500', compact && 'opacity-60')}>
+      {steps.map((step) => (
+        <li key={step.id} className="fade-up text-muted-foreground flex items-center gap-3 text-sm">
+          <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
+            <Check className="size-3" strokeWidth={2.5} />
+          </span>
+          <span className="truncate">{step.label}</span>
+          {step.detail && <span className="text-muted-foreground/70 ml-auto shrink-0 tabular-nums">{step.detail}</span>}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Results({ resources }: { resources: Resource[] }) {
+  return (
+    <ul className="mt-10 w-full space-y-1">
+      {resources.map((r, i) => (
+        <li key={r.url} className="fade-up" style={{ animationDelay: `${150 + i * 70}ms` }}>
+          <a
+            href={r.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group hover:bg-card -mx-4 flex flex-col gap-1 rounded-xl px-4 py-3 transition-colors hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-16px_rgb(0_0_0/0.15)]"
+          >
+            <span className="flex items-start gap-2 font-medium">
+              <span className="group-hover:underline group-hover:decoration-foreground/30 underline-offset-4">
+                {r.title || r.url}
+              </span>
+              <ArrowUpRight className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+            </span>
+            <span className="text-muted-foreground flex items-center gap-2 text-xs">
+              <span className="truncate">{hostname(r.url)}</span>
+              {r.kind && r.kind !== 'other' && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span className="shrink-0 capitalize">{r.kind}</span>
+                </>
+              )}
+            </span>
+            {r.reason && <span className="text-muted-foreground line-clamp-2 text-sm">{r.reason}</span>}
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function hostname(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
