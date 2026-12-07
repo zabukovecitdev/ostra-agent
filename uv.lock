@@ -1013,6 +1013,7 @@ source = { editable = "." }
 dependencies = [
     { name = "ddgs" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "langchain-ollama" },
     { name = "langgraph" },
     { name = "pydantic" },
@@ -1030,6 +1031,7 @@ dev = [
 requires-dist = [
     { name = "ddgs", specifier = ">=9.16.1" },
     { name = "fastapi", specifier = ">=0.165.2" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "langchain-ollama", specifier = ">=1.2.0" },
     { name = "langgraph", specifier = ">=1.2.25" },
     { name = "pydantic", specifier = ">=2.14.4" },

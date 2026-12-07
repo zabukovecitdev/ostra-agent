@@ -12,7 +12,7 @@ from langgraph.types import Send
 from research_agent.config import Settings
 from research_agent.llm import OllamaPlanner, OllamaRanker, Planner, Ranker, make_chat_model
 from research_agent.models import Resource, SearchHit
-from research_agent.search import SearchFn, ddgs_search
+from research_agent.search import SearchFn, build_search_service
 
 
 class State(TypedDict, total=False):
@@ -48,10 +48,13 @@ def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
 def build_graph(
     planner: Planner,
     ranker: Ranker,
-    search: SearchFn = ddgs_search,
+    search: SearchFn | None = None,
     settings: Settings | None = None,
 ):
+    """Wire the graph. `search` defaults to the SearchService built from `settings`."""
     settings = settings or Settings()
+    if search is None:
+        search = build_search_service(settings)
 
     def plan(state: State) -> State:
         queries = [q.strip() for q in planner(state["topic"], settings.num_queries) if q.strip()]
@@ -93,9 +96,9 @@ def build_graph(
 
 
 def build_ollama_graph(settings: Settings):
-    """The graph wired to the configured Ollama server and the default web search."""
+    """The graph wired to the configured Ollama server and search providers."""
     model = make_chat_model(settings.ollama_base_url, settings.ollama_model)
-    return build_graph(OllamaPlanner(model), OllamaRanker(model), settings=settings)
+    return build_graph(OllamaPlanner(model), OllamaRanker(model), build_search_service(settings), settings)
 
 
 def find_research_agent(topic: str, settings: Settings | None = None) -> list[Resource]:
