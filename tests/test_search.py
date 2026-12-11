@@ -1,174 +1,165 @@
-import ddgs
 import httpx
 import pytest
-from ddgs.exceptions import DDGSException
 
-from research_agent.config import Settings
+from research_agent import config, search
 from research_agent.models import SearchHit
-from research_agent.search import (
-    DuckDuckGoProvider,
-    SearchError,
-    SearchProvider,
-    SearchService,
-    SearXNGProvider,
-    build_search_service,
-)
-
-# ---- DuckDuckGo ----
-
-
-class FakeDDGS:
-    rows: list = []
-    error: Exception | None = None
-
-    def __init__(self, timeout=None):
-        pass
-
-    def text(self, query, max_results):
-        if self.error:
-            raise self.error
-        return self.rows
-
-
-def test_duckduckgo_maps_rows_and_skips_missing_urls(monkeypatch):
-    FakeDDGS.rows = [{"href": "https://a.com", "title": "A", "body": "about a"}, {"title": "no url"}]
-    FakeDDGS.error = None
-    monkeypatch.setattr(ddgs, "DDGS", FakeDDGS)
-
-    hits = DuckDuckGoProvider().search("q", 5)
-
-    assert [(h.url, h.title, h.snippet, h.query) for h in hits] == [("https://a.com", "A", "about a", "q")]
-
-
-def test_duckduckgo_error_becomes_search_error(monkeypatch):
-    FakeDDGS.error = DDGSException("blocked")
-    monkeypatch.setattr(ddgs, "DDGS", FakeDDGS)
-    with pytest.raises(SearchError, match="duckduckgo"):
-        DuckDuckGoProvider().search("q", 5)
-
 
 # ---- SearXNG ----
 
 
-def searxng(handler) -> SearXNGProvider:
-    return SearXNGProvider(
-        "http://searxng:8080/", client=httpx.Client(transport=httpx.MockTransport(handler))
-    )
+def fake_httpx_get(response_status=200, json_body=None, text=None, error=None, seen=None):
+    """Build a stand-in for httpx.get that returns a canned response."""
+
+    def get(url, params=None, headers=None, timeout=None):
+        if seen is not None:
+            seen.update(url=url, params=params, timeout=timeout)
+        if error:
+            raise error
+        request = httpx.Request("GET", url, params=params)
+        if json_body is not None:
+            return httpx.Response(response_status, json=json_body, request=request)
+        return httpx.Response(response_status, text=text or "", request=request)
+
+    return get
 
 
-def test_searxng_queries_json_api_and_maps_results():
+def test_searxng_queries_json_api_and_maps_results(monkeypatch):
+    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080/")
     seen = {}
+    body = {
+        "results": [
+            {"url": "https://a.com", "title": "A", "content": "about a"},
+            {"title": "no url"},
+            {"url": "https://b.com", "title": None, "content": None},
+            {"url": "https://c.com", "title": "C"},
+        ]
+    }
+    monkeypatch.setattr(httpx, "get", fake_httpx_get(json_body=body, seen=seen))
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["url"] = request.url
-        return httpx.Response(
-            200,
-            json={
-                "results": [
-                    {"url": "https://a.com", "title": "A", "content": "about a"},
-                    {"title": "no url"},
-                    {"url": "https://b.com", "title": None, "content": None},
-                    {"url": "https://c.com", "title": "C"},
-                ]
-            },
-        )
+    hits = search.search_searxng("rust async", 2)
 
-    hits = searxng(handler).search("rust async", 2)
-
-    assert seen["url"].path == "/search"
-    assert dict(seen["url"].params) == {"q": "rust async", "format": "json"}
+    assert seen["url"] == "http://searxng:8080/search"
+    assert seen["params"] == {"q": "rust async", "format": "json"}
     assert [(h.url, h.title, h.snippet, h.query) for h in hits] == [
         ("https://a.com", "A", "about a", "rust async"),
         ("https://b.com", "", "", "rust async"),
     ]
 
 
-def test_searxng_with_json_disabled_raises_a_helpful_error():
-    with pytest.raises(SearchError, match="search.formats"):
-        searxng(lambda r: httpx.Response(403)).search("q", 5)
+def test_searxng_with_json_disabled_raises_a_helpful_error(monkeypatch):
+    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(httpx, "get", fake_httpx_get(response_status=403))
+    with pytest.raises(RuntimeError, match="search.formats"):
+        search.search_searxng("q", 5)
 
 
 @pytest.mark.parametrize(
-    "handler",
+    "fake",
     [
-        lambda r: httpx.Response(500),
-        lambda r: httpx.Response(200, text="<html>"),
-        lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused")),
+        fake_httpx_get(response_status=500),
+        fake_httpx_get(text="<html>"),
+        fake_httpx_get(error=httpx.ConnectError("refused")),
     ],
     ids=["server-error", "not-json", "unreachable"],
 )
-def test_searxng_failures_become_search_errors(handler):
-    with pytest.raises(SearchError, match="searxng"):
-        searxng(handler).search("q", 5)
+def test_searxng_failures_raise(monkeypatch, fake):
+    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(httpx, "get", fake)
+    with pytest.raises((httpx.HTTPError, ValueError)):
+        search.search_searxng("q", 5)
 
 
-# ---- Service and factory ----
+# ---- DuckDuckGo ----
 
 
-class StubProvider(SearchProvider):
-    def __init__(self, name, hits=None, error=None):
-        self.name, self.hits, self.error, self.calls = name, hits or [], error, []
+class FakeDDGS:
+    rows = []
 
-    def _search(self, query, max_results):
-        self.calls.append(query)
-        if self.error:
-            raise self.error
-        return self.hits
+    def __init__(self, timeout=None):
+        pass
+
+    def text(self, query, max_results):
+        return self.rows
+
+
+def test_duckduckgo_maps_rows_and_skips_missing_urls(monkeypatch):
+    FakeDDGS.rows = [{"href": "https://a.com", "title": "A", "body": "about a"}, {"title": "no url"}]
+    monkeypatch.setattr(search, "DDGS", FakeDDGS)
+
+    hits = search.search_duckduckgo("q", 5)
+
+    assert [(h.url, h.title, h.snippet, h.query) for h in hits] == [("https://a.com", "A", "about a", "q")]
+
+
+# ---- search_web: the fallback between providers ----
 
 
 def hit(url):
     return SearchHit(url=url, title=url)
 
 
-def test_service_uses_first_provider_when_it_has_results():
-    first, second = StubProvider("a", [hit("https://a.com")]), StubProvider("b", [hit("https://b.com")])
-    assert [h.url for h in SearchService([first, second])("q", 5)] == ["https://a.com"]
-    assert second.calls == []
+def use_providers(monkeypatch, order, **providers):
+    """Configure SEARCH_PROVIDERS and replace the provider functions with fakes."""
+    calls = []
+
+    def make_fake(name, result):
+        def fake(query, max_results):
+            calls.append(name)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        return fake
+
+    monkeypatch.setattr(config, "SEARCH_PROVIDERS", order)
+    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(search, "PROVIDERS", {name: make_fake(name, r) for name, r in providers.items()})
+    return calls
 
 
-@pytest.mark.parametrize("failing", [StubProvider("a", error=RuntimeError("down")), StubProvider("a")])
-def test_service_falls_back_on_error_or_no_results(failing):
-    backup = StubProvider("b", [hit("https://b.com")])
-    assert [h.url for h in SearchService([failing, backup])("q", 5)] == ["https://b.com"]
-    assert failing.calls == backup.calls == ["q"]
-
-
-def test_service_returns_empty_when_every_provider_fails():
-    service = SearchService([StubProvider("a", error=SearchError("a", "x")), StubProvider("b")])
-    assert service("q", 5) == []
-
-
-def test_provider_caps_results_at_max_results():
-    provider = StubProvider("a", [hit(f"https://{i}.com") for i in range(5)])
-    assert len(provider.search("q", 3)) == 3
-
-
-def test_factory_default_order_is_searxng_then_duckduckgo():
-    service = build_search_service(Settings(searxng_url="http://searxng:8080"))
-    assert [type(p) for p in service.providers] == [SearXNGProvider, DuckDuckGoProvider]
-    assert service.providers[0].base_url == "http://searxng:8080"
-
-
-def test_factory_skips_searxng_without_url():
-    assert [p.name for p in build_search_service(Settings()).providers] == ["duckduckgo"]
-
-
-def test_factory_respects_configured_order_and_rejects_unknown_names():
-    settings = Settings(search_providers=("duckduckgo", "searxng"), searxng_url="http://s")
-    assert [p.name for p in build_search_service(settings).providers] == ["duckduckgo", "searxng"]
-    with pytest.raises(ValueError, match="bing"):
-        build_search_service(Settings(search_providers=("bing",)))
-    with pytest.raises(ValueError, match="no search provider"):
-        build_search_service(Settings(search_providers=("searxng",)))
-
-
-def test_settings_read_search_env(monkeypatch):
-    monkeypatch.setenv("SEARCH_PROVIDERS", " DuckDuckGo , searxng ")
-    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
-    monkeypatch.setenv("SEARCH_TIMEOUT", "4.5")
-    s = Settings.from_env()
-    assert (s.search_providers, s.searxng_url, s.search_timeout) == (
-        ("duckduckgo", "searxng"),
-        "http://searxng:8080",
-        4.5,
+def test_uses_first_provider_when_it_has_results(monkeypatch):
+    calls = use_providers(
+        monkeypatch,
+        ["searxng", "duckduckgo"],
+        searxng=[hit("https://a.com")],
+        duckduckgo=[hit("https://b.com")],
     )
+    assert [h.url for h in search.search_web("q", 5)] == ["https://a.com"]
+    assert calls == ["searxng"]
+
+
+@pytest.mark.parametrize("first", [RuntimeError("down"), []], ids=["error", "no-results"])
+def test_falls_back_on_error_or_no_results(monkeypatch, first):
+    calls = use_providers(
+        monkeypatch, ["searxng", "duckduckgo"], searxng=first, duckduckgo=[hit("https://b.com")]
+    )
+    assert [h.url for h in search.search_web("q", 5)] == ["https://b.com"]
+    assert calls == ["searxng", "duckduckgo"]
+
+
+def test_returns_empty_when_every_provider_fails(monkeypatch):
+    use_providers(monkeypatch, ["searxng", "duckduckgo"], searxng=RuntimeError("x"), duckduckgo=[])
+    assert search.search_web("q", 5) == []
+
+
+def test_skips_searxng_without_url(monkeypatch):
+    calls = use_providers(
+        monkeypatch, ["searxng", "duckduckgo"], searxng=[hit("https://a.com")], duckduckgo=[]
+    )
+    monkeypatch.setattr(config, "SEARXNG_URL", None)
+    search.search_web("q", 5)
+    assert calls == ["duckduckgo"]
+
+
+def test_respects_configured_order(monkeypatch):
+    calls = use_providers(
+        monkeypatch, ["duckduckgo", "searxng"], searxng=[hit("https://a.com")], duckduckgo=[]
+    )
+    search.search_web("q", 5)
+    assert calls == ["duckduckgo", "searxng"]
+
+
+def test_rejects_unknown_provider_names(monkeypatch):
+    use_providers(monkeypatch, ["bing"], duckduckgo=[])
+    with pytest.raises(ValueError, match="bing"):
+        search.search_web("q", 5)
