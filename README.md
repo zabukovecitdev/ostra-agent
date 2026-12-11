@@ -26,7 +26,8 @@ so reading them in this order works:
 | `config.py` | Settings as plain constants, read from environment variables |
 | `models.py` | The data shapes (pydantic): `SearchHit`, `Resource`, and what the model must answer |
 | `search.py` | `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
-| `llm.py` | The two prompts, `plan_queries()` and `pick_best()` |
+| `prompts.py` | The text sent to the model for planning and ranking |
+| `llm.py` | `plan_queries()` and `pick_best()`, which send those prompts to Ollama |
 | `graph.py` | The LangGraph steps `plan`, `run_search`, `rank`, the compiled `graph`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `research-agent` command |
