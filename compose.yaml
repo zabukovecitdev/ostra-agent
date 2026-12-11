@@ -1,6 +1,7 @@
 # CLI:  docker compose run --rm agent "rust async programming"
 # API:  docker compose up -d api
-# Web:  docker compose up -d web   (http://localhost:8080, starts the API too)
+# Web:  docker compose up -d web   (http://localhost:8080, starts the API and SearXNG too)
+# First: echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
 #       curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
 
 # Hardening shared by every service: read-only root filesystem, non-root user,
@@ -16,9 +17,12 @@ x-hardening: &hardening
   pids_limit: 128
   mem_limit: 512m
 
-x-ollama-env: &ollama-env
+x-agent-env: &agent-env
   OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-https://ollama.example.com}
   OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
+  # SearXNG first; DuckDuckGo (ddgs) only when SearXNG errors or finds nothing.
+  SEARCH_PROVIDERS: ${SEARCH_PROVIDERS:-searxng,duckduckgo}
+  SEARXNG_URL: http://searxng:8080
 
 services:
   agent:
@@ -27,7 +31,8 @@ services:
     image: research-agent:latest
     profiles: [cli]
     environment:
-      <<: *ollama-env
+      <<: *agent-env
+    depends_on: [searxng]
 
   api:
     <<: *hardening
@@ -36,12 +41,38 @@ services:
     entrypoint: ["research-agent-api"]
     command: ["--host", "0.0.0.0", "--port", "8000"]
     environment:
-      <<: *ollama-env
+      <<: *agent-env
+    depends_on: [searxng]
     ports:
       - "${API_PORT:-8000}:8000"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Self-hosted metasearch. Internal only: no published port, only the agent reaches it.
+  searxng:
+    <<: *hardening
+    image: docker.io/searxng/searxng:${SEARXNG_VERSION:-latest}
+    user: "977:977"  # the image's searxng user
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env, e.g. openssl rand -hex 32}
+      # The image listens on "::", which fails on hosts without IPv6.
+      GRANIAN_HOST: 0.0.0.0
+      # Wikipedia, Wikidata and OpenStreetMap engines stay off until this is set (a URL or mailto:).
+      SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:-}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+      # The image declares both as volumes; tmpfs keeps them off disk and writable for UID 977.
+      - /etc/searxng:rw,noexec,nosuid,nodev,size=1m,uid=977,gid=977
+      - /var/cache/searxng:rw,noexec,nosuid,nodev,size=64m,uid=977,gid=977
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/usr/local/searxng/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3

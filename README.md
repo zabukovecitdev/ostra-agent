@@ -10,7 +10,9 @@ START -> plan -> search (one per query, in parallel) -> rank -> END
 ```
 
 1. **plan**: the model writes a few web search queries for the topic. The plain topic is always searched too.
-2. **search**: each query runs through [`ddgs`](https://pypi.org/project/ddgs/) (free metasearch, no API key).
+2. **search**: each query goes to a self-hosted [SearXNG](https://docs.searxng.org/) first. If SearXNG errors,
+   is unreachable or finds nothing, the query falls back to [`ddgs`](https://pypi.org/project/ddgs/)
+   (DuckDuckGo-style metasearch, no API key). See [Search](#search).
 3. **rank**: results are de-duplicated, then the model picks the best ones *by index*,
    so it can only return URLs that the search actually found.
 
@@ -92,6 +94,33 @@ With Docker, `docker compose up -d web` serves the built app on http://localhost
 (`WEB_PORT` to change) and proxies `/research` to the `api` service, so no CORS setup is needed.
 It runs nginx with the same hardening as the other services.
 
+## Search
+
+`research_agent.search` holds one abstract base class and two implementations:
+
+| Class | What it does |
+| --- | --- |
+| `SearchProvider` | Abstract base. Subclasses implement `_search(query, max_results) -> list[SearchHit]`; the public `search()` turns any failure into `SearchError`. |
+| `SearXNGProvider` | Calls `GET {SEARXNG_URL}/search?q=...&format=json` on a SearXNG instance. |
+| `DuckDuckGoProvider` | Uses the `ddgs` library. |
+| `SearchService` | Tries providers in order and returns the first non-empty result; `[]` if all fail. |
+| `build_search_service(settings)` | Factory: builds the providers named in `SEARCH_PROVIDERS`, in that order. |
+
+The fallback is per query: a SearXNG error or empty result only sends that query to DuckDuckGo.
+Without `SEARXNG_URL` (for example a local `uv run` without Docker) SearXNG is skipped and DuckDuckGo is used.
+To add a backend, subclass `SearchProvider` and register a factory in `PROVIDERS` in `search/service.py`.
+
+With Docker, compose runs SearXNG as the `searxng` service with [`searxng/settings.yml`](searxng/settings.yml)
+(JSON API on, rate limiter off). It publishes no port, so only the agent containers reach it.
+It needs a secret, kept in `.env` (git-ignored):
+
+```bash
+echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
+```
+
+Optionally set `SEARXNG_CONTACT_URL` (a URL or `mailto:` address) in `.env` too: SearXNG's Wikipedia,
+Wikidata and OpenStreetMap engines stay off without one.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -101,11 +130,16 @@ It runs nginx with the same hardening as the other services.
 | `LL_NUM_QUERIES` | `4` | Search queries the model writes |
 | `LL_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `LL_MAX_LINKS` | `10` | Links returned |
+| `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
+| `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
+| `SEARCH_TIMEOUT` | `10` | Seconds per search request |
+| `SEARXNG_SECRET` | required by compose | SearXNG `server.secret_key` |
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `research-agent-api` listens |
 
 ## Docker
 
 ```bash
+echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env   # once
 docker compose build
 docker compose up -d api                      # streaming API on http://localhost:8000 (API_PORT to change)
 docker compose run --rm agent "rust async programming"
@@ -127,7 +161,9 @@ Security:
 
 - **Non-root**: the image runs as UID/GID 10001 with no login shell. The app files are owned by root, so the agent can't change them.
 - **No privilege escalation**: every setuid/setgid bit is removed from the image. Compose also drops all Linux capabilities and sets `no-new-privileges`.
-- The `api` and `agent` services share the same hardening settings in `compose.yaml`.
+- The `api`, `agent`, `web` and `searxng` services share the same hardening settings in `compose.yaml`.
+  SearXNG runs as its image's own non-root user (UID 977) with `/etc/searxng` and its cache on tmpfs,
+  and `settings.yml` mounted read-only.
 - **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
   This is a runtime setting, so use `compose.yaml` or the flags above (in Kubernetes: `readOnlyRootFilesystem: true`,
   `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).
@@ -139,6 +175,6 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
-Tests use fake planners, rankers and search functions, so they need neither Ollama nor the network.
-To use a different search backend, pass any `(query, max_results) -> list[SearchHit]` function
-as `search=` to `build_graph`.
+Tests use fake planners, rankers and search providers, so they need neither Ollama nor the network.
+`build_graph(search=...)` accepts any `(query, max_results) -> list[SearchHit]` callable; by default
+it builds the `SearchService` from settings.

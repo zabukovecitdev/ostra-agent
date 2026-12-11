@@ -1,0 +1,26 @@
+# SearXNG settings for the research agent. Only changes from the defaults are listed:
+# https://docs.searxng.org/admin/settings/index.html
+use_default_settings: true
+
+general:
+  instance_name: research-agent search
+  # Wikipedia/Wikidata need a contact URL; set $SEARXNG_CONTACT_URL (see compose.yaml).
+
+server:
+  # Overridden by $SEARXNG_SECRET (set it in .env, see the README).
+  secret_key: "set-SEARXNG_SECRET"
+  # Only the agent talks to this instance, over the internal compose network.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  # The agent reads the JSON API; it is off by default.
+  formats:
+    - html
+    - json
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
