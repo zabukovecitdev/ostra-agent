@@ -1,6 +1,10 @@
-"""The LangGraph workflow: plan queries -> search -> rank -> results."""
+"""The agent itself, as a LangGraph graph:
 
-from __future__ import annotations
+    START -> plan -> search (one per query, in parallel) -> rank -> END
+
+Each step is a plain function. It gets the current state (a dict) and returns
+only the keys it wants to change. LangGraph merges that into the state and runs the next step.
+"""
 
 import operator
 from typing import Annotated, TypedDict
@@ -9,22 +13,26 @@ from urllib.parse import urlsplit, urlunsplit
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
-from research_agent.config import Settings
-from research_agent.llm import OllamaPlanner, OllamaRanker, Planner, Ranker, make_chat_model
+from research_agent import config
+from research_agent.llm import pick_best, plan_queries
 from research_agent.models import Resource, SearchHit
-from research_agent.search import SearchFn, build_search_service
+from research_agent.search import search_web
 
 
-class State(TypedDict, total=False):
-    topic: str
-    queries: list[str]
+class State(TypedDict):
+    """Everything the graph knows during one run."""
+
+    topic: str  # input: what to learn about
+    max_links: int  # input: how many links to return
+    queries: list[str]  # written by plan
+    # Every search step adds its results to these lists. `operator.add` tells LangGraph
+    # to join the lists (old + new) instead of replacing one with the other.
     hits: Annotated[list[SearchHit], operator.add]
-    searched: Annotated[list[str], operator.add]
-    resources: list[Resource]
+    searched: Annotated[list[str], operator.add]  # queries that finished, used for progress updates
+    resources: list[Resource]  # written by rank: the final answer
 
 
-class SearchTask(TypedDict):
-    query: str
+# ---- Helpers ----
 
 
 def normalize_url(url: str) -> str:
@@ -35,74 +43,80 @@ def normalize_url(url: str) -> str:
 
 
 def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
-    seen: set[str] = set()
-    out: list[SearchHit] = []
+    """Remove results that point to the same page, keeping the first one."""
+    seen = set()
+    unique = []
     for hit in hits:
         key = normalize_url(hit.url)
         if key not in seen:
             seen.add(key)
-            out.append(hit)
-    return out
+            unique.append(hit)
+    return unique
 
 
-def build_graph(
-    planner: Planner,
-    ranker: Ranker,
-    search: SearchFn | None = None,
-    settings: Settings | None = None,
-):
-    """Wire the graph. `search` defaults to the SearchService built from `settings`."""
-    settings = settings or Settings()
-    if search is None:
-        search = build_search_service(settings)
-
-    def plan(state: State) -> State:
-        queries = [q.strip() for q in planner(state["topic"], settings.num_queries) if q.strip()]
-        # Always search the plain topic too, in case the model's queries are off.
-        queries = list(dict.fromkeys([state["topic"], *queries]))
-        return {"queries": queries[: settings.num_queries + 1]}
-
-    def fan_out(state: State) -> list[Send]:
-        return [Send("search", {"query": q}) for q in state["queries"]]
-
-    def run_search(task: SearchTask) -> State:
-        return {"hits": search(task["query"], settings.results_per_query), "searched": [task["query"]]}
-
-    def rank(state: State) -> State:
-        hits = dedupe(state.get("hits", []))
-        if not hits:
-            return {"resources": []}
-        selection = ranker(state["topic"], hits, settings.max_links)
-        resources: list[Resource] = []
-        used: set[int] = set()
-        for pick in selection.picks:
-            # Only trust indexes into real search results, so the model can't invent URLs.
-            if pick.index in used or not 0 <= pick.index < len(hits):
-                continue
-            used.add(pick.index)
-            hit = hits[pick.index]
-            resources.append(Resource(url=hit.url, title=hit.title, kind=pick.kind, reason=pick.reason))
-        return {"resources": resources[: settings.max_links]}
-
-    builder = StateGraph(State)
-    builder.add_node("plan", plan)
-    builder.add_node("search", run_search)
-    builder.add_node("rank", rank)
-    builder.add_edge(START, "plan")
-    builder.add_conditional_edges("plan", fan_out, ["search"])
-    builder.add_edge("search", "rank")
-    builder.add_edge("rank", END)
-    return builder.compile()
+# ---- The steps ----
 
 
-def build_ollama_graph(settings: Settings):
-    """The graph wired to the configured Ollama server and search providers."""
-    model = make_chat_model(settings.ollama_base_url, settings.ollama_model)
-    return build_graph(OllamaPlanner(model), OllamaRanker(model), build_search_service(settings), settings)
+def plan(state: State) -> dict:
+    """Ask the model which web searches to run."""
+    topic = state["topic"]
+    queries = [q.strip() for q in plan_queries(topic, config.NUM_QUERIES)]
+    queries = [q for q in queries if q]
+    # Always search the plain topic too, in case the model's queries are off.
+    # dict.fromkeys removes duplicates and keeps the order.
+    queries = list(dict.fromkeys([topic, *queries]))
+    return {"queries": queries[: config.NUM_QUERIES + 1]}
 
 
-def find_research_agent(topic: str, settings: Settings | None = None) -> list[Resource]:
-    """Run the agent against the configured Ollama server and return ranked resources."""
-    settings = settings or Settings.from_env()
-    result = build_ollama_graph(settings).invoke({"topic": topic})
+def send_to_search(state: State) -> list[Send]:
+    """Start one "search" step per query. LangGraph runs them in parallel."""
+    # Send("search", data) means: run the search step with `data` as its input.
+    return [Send("search", {"query": query}) for query in state["queries"]]
+
+
+def run_search(task: dict) -> dict:
+    """Search the web for one query. `task` is the dict given to Send above."""
+    query = task["query"]
+    hits = search_web(query, config.RESULTS_PER_QUERY)
+    return {"hits": hits, "searched": [query]}
+
+
+def rank(state: State) -> dict:
+    """Ask the model to pick the best results, and turn them into Resources."""
+    hits = dedupe(state.get("hits", []))
+    if not hits:
+        return {"resources": []}
+
+    max_links = state["max_links"]
+    selection = pick_best(state["topic"], hits, max_links)
+
+    resources = []
+    used = set()
+    for pick in selection.picks:
+        # The model refers to results by their index, so it can't invent URLs.
+        # Skip indexes that are out of range or already used.
+        if pick.index in used or not 0 <= pick.index < len(hits):
+            continue
+        used.add(pick.index)
+        hit = hits[pick.index]
+        resources.append(Resource(url=hit.url, title=hit.title, kind=pick.kind, reason=pick.reason))
+    return {"resources": resources[:max_links]}
+
+
+# ---- Wire the steps together ----
+
+builder = StateGraph(State)
+builder.add_node("plan", plan)
+builder.add_node("search", run_search)
+builder.add_node("rank", rank)
+builder.add_edge(START, "plan")
+builder.add_conditional_edges("plan", send_to_search, ["search"])
+builder.add_edge("search", "rank")  # rank waits until every search has finished
+builder.add_edge("rank", END)
+graph = builder.compile()
+
+
+def research(topic: str, max_links: int = config.MAX_LINKS) -> list[Resource]:
+    """Run the whole agent and return the best links for `topic`."""
+    result = graph.invoke({"topic": topic, "max_links": max_links})
     return result["resources"]

@@ -16,6 +16,25 @@ START -> plan -> search (one per query, in parallel) -> rank -> END
 3. **rank**: results are de-duplicated, then the model picks the best ones *by index*,
    so it can only return URLs that the search actually found.
 
+## How the code fits together
+
+Everything is in `src/research_agent/`. Each file only imports from the ones above it in this list,
+so reading them in this order works:
+
+| File | What it holds |
+| --- | --- |
+| `config.py` | Settings as plain constants, read from environment variables |
+| `models.py` | The data shapes (pydantic): `SearchHit`, `Resource`, and what the model must answer |
+| `search.py` | `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
+| `prompts.py` | The text sent to the model for planning and ranking |
+| `llm.py` | `plan_queries()` and `pick_best()`, which send those prompts to Ollama |
+| `graph.py` | The LangGraph steps `plan`, `run_search`, `rank`, the compiled `graph`, and `research()` |
+| `api.py` | The FastAPI app and the SSE stream |
+| `cli.py` | The `research-agent` command |
+
+One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `graph.stream()`), the graph
+runs `plan`, then one `run_search` per query in parallel, then `rank`, and returns a list of `Resource`.
+
 ## Setup
 
 ```bash
@@ -33,9 +52,9 @@ uv run research-agent "kubernetes operators" -n 5 --json
 From Python:
 
 ```python
-from research_agent import find_research_agent
+from research_agent.graph import research
 
-for r in find_research_agent("vector databases"):
+for r in research("vector databases"):
     print(r.kind, r.url, r.reason)
 ```
 
@@ -96,19 +115,17 @@ It runs nginx with the same hardening as the other services.
 
 ## Search
 
-`research_agent.search` holds one abstract base class and two implementations:
+`research_agent/search.py` has one function per backend and one that falls back between them:
 
-| Class | What it does |
+| Function | What it does |
 | --- | --- |
-| `SearchProvider` | Abstract base. Subclasses implement `_search(query, max_results) -> list[SearchHit]`; the public `search()` turns any failure into `SearchError`. |
-| `SearXNGProvider` | Calls `GET {SEARXNG_URL}/search?q=...&format=json` on a SearXNG instance. |
-| `DuckDuckGoProvider` | Uses the `ddgs` library. |
-| `SearchService` | Tries providers in order and returns the first non-empty result; `[]` if all fail. |
-| `build_search_service(settings)` | Factory: builds the providers named in `SEARCH_PROVIDERS`, in that order. |
+| `search_searxng(query, max_results)` | Calls `GET {SEARXNG_URL}/search?q=...&format=json` on a SearXNG instance. |
+| `search_duckduckgo(query, max_results)` | Uses the `ddgs` library. |
+| `search_web(query, max_results)` | Tries the backends named in `SEARCH_PROVIDERS`, in order, and returns the first non-empty result; `[]` if all fail. |
 
 The fallback is per query: a SearXNG error or empty result only sends that query to DuckDuckGo.
 Without `SEARXNG_URL` (for example a local `uv run` without Docker) SearXNG is skipped and DuckDuckGo is used.
-To add a backend, subclass `SearchProvider` and register a factory in `PROVIDERS` in `search/service.py`.
+To add a backend, write one more function and add it to `PROVIDERS` in `search.py`.
 
 With Docker, compose runs SearXNG as the `searxng` service with [`searxng/settings.yml`](searxng/settings.yml)
 (JSON API on, rate limiter off). It publishes no port, so only the agent containers reach it.
@@ -175,6 +192,5 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
-Tests use fake planners, rankers and search providers, so they need neither Ollama nor the network.
-`build_graph(search=...)` accepts any `(query, max_results) -> list[SearchHit]` callable; by default
-it builds the `SearchService` from settings.
+Tests replace the model and the web search with small fake functions using pytest's `monkeypatch`,
+so they need neither Ollama nor the network.
