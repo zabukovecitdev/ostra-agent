@@ -28,6 +28,7 @@ so reading them in this order works:
 | `search.py` | `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `prompts.py` | The text sent to the model for planning and ranking |
 | `llm.py` | `plan_queries()` and `pick_best()`, which send those prompts to Ollama |
+| `tracing.py` | Optional Langfuse tracing: `run_config()` for a graph run, `flush()` |
 | `graph.py` | The LangGraph steps `plan`, `run_search`, `rank`, the compiled `graph`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `research-agent` command |
@@ -153,6 +154,73 @@ Wikidata and OpenStreetMap engines stay off without one.
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |
 | `SEARXNG_SECRET` | required by compose | SearXNG `server.secret_key` |
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `research-agent-api` listens |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | unset | Langfuse keys; tracing is on only when both are set |
+| `LANGFUSE_BASE_URL` | Langfuse Cloud (`http://langfuse-web:3000` in compose) | Where traces are sent |
+
+All of these can go in `.env`; [`.env.example`](.env.example) lists them.
+
+## Tracing with Langfuse
+
+[Langfuse](https://langfuse.com) records every run of the agent as a trace: the `plan`, `search` and
+`rank` steps, and each model call with its prompt, answer, token counts and timing. It is optional:
+without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` the agent runs exactly as before and sends nothing.
+
+How it works in the code: `tracing.run_config()` returns `{"callbacks": [CallbackHandler()]}` from
+the `langfuse` package (or `{}` without keys). `research()` and the API pass it to `graph.invoke()` /
+`graph.stream()` as `config=`, and LangGraph hands the handler to every step and model call in that run.
+The CLI calls `tracing.flush()` before it exits so the last trace is not lost.
+
+### Self-hosted, with Docker
+
+[`compose.langfuse.yaml`](compose.langfuse.yaml) runs Langfuse next to the agent: the web UI, a
+worker, Postgres, ClickHouse, Redis and MinIO. Only the UI publishes a port (3000); the agent reaches it
+inside the compose network at `http://langfuse-web:3000`. On the first start Langfuse creates a
+user, an organization and a project whose keys are your `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`,
+so there is nothing to click through.
+
+```bash
+cat >> .env <<ENV
+COMPOSE_FILE=compose.yaml:compose.langfuse.yaml
+LANGFUSE_PUBLIC_KEY=pk-lf-$(openssl rand -hex 16)
+LANGFUSE_SECRET_KEY=sk-lf-$(openssl rand -hex 16)
+LANGFUSE_INIT_USER_EMAIL=you@example.com
+LANGFUSE_INIT_USER_PASSWORD=$(openssl rand -hex 12)
+LANGFUSE_SALT=$(openssl rand -hex 32)
+LANGFUSE_ENCRYPTION_KEY=$(openssl rand -hex 32)
+LANGFUSE_NEXTAUTH_SECRET=$(openssl rand -hex 32)
+LANGFUSE_POSTGRES_PASSWORD=$(openssl rand -hex 32)
+LANGFUSE_CLICKHOUSE_PASSWORD=$(openssl rand -hex 32)
+LANGFUSE_REDIS_PASSWORD=$(openssl rand -hex 32)
+LANGFUSE_MINIO_PASSWORD=$(openssl rand -hex 32)
+ENV
+grep LANGFUSE_INIT_USER_PASSWORD .env        # the password to sign in with
+docker compose up -d web                       # also starts the API, SearXNG and Langfuse
+```
+
+Then run a search in the web app and open http://localhost:3000 to see its trace.
+`COMPOSE_FILE` in `.env` makes every `docker compose` command include the Langfuse file;
+remove that line to run without it. If you open Langfuse at another address than
+`http://localhost:3000`, set `LANGFUSE_URL` to it (sign-in needs it) and `LANGFUSE_PORT` to change the port.
+Langfuse keeps its data in Docker volumes (`langfuse_*`); `docker compose down -v` deletes them.
+
+The Langfuse containers come from Langfuse's own
+[docker-compose.yml](https://github.com/langfuse/langfuse/blob/main/docker-compose.yml) (v4), trimmed to
+what tracing needs. They run with `no-new-privileges`, and ClickHouse and MinIO as non-root users,
+but not with the agent's full hardening (read-only filesystem, all capabilities dropped): Postgres
+and Redis need to switch users when they start, and the Langfuse images aren't tested that way.
+
+### Langfuse Cloud or another server
+
+Set only the keys and the address, no `COMPOSE_FILE`:
+
+```bash
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+```
+
+Outside Docker, `uv run` doesn't read `.env` by itself: export the three variables, or run
+`uv run --env-file .env research-agent "..."`. Against the self-hosted Langfuse, use `LANGFUSE_BASE_URL=http://localhost:3000` there.
 
 ## Docker
 

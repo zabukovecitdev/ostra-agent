@@ -7,6 +7,7 @@ import sys
 
 from research_agent import config
 from research_agent.graph import research
+from research_agent.tracing import flush
 
 
 def main() -> int:
@@ -28,6 +29,7 @@ def main() -> int:
         config.OLLAMA_BASE_URL = args.base_url
 
     resources = research(args.topic, args.max_links)
+    flush()  # send the Langfuse trace before the program ends (does nothing without Langfuse)
 
     if args.json:
         json.dump([resource.model_dump() for resource in resources], sys.stdout, indent=2)

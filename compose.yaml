@@ -3,6 +3,7 @@
 # Web:  docker compose up -d web   (http://localhost:8080, starts the API and SearXNG too)
 # First: echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
 #       curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
+# Tracing with Langfuse (optional): see compose.langfuse.yaml and .env.example.
 
 # Hardening shared by every service: read-only root filesystem, non-root user,
 # no way to gain privileges.
@@ -23,6 +24,10 @@ x-agent-env: &agent-env
   # SearXNG first; DuckDuckGo (ddgs) only when SearXNG errors or finds nothing.
   SEARCH_PROVIDERS: ${SEARCH_PROVIDERS:-searxng,duckduckgo}
   SEARXNG_URL: http://searxng:8080
+  # Langfuse tracing: on only when both keys are set. See compose.langfuse.yaml.
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://langfuse-web:3000}
 
 services:
   agent:

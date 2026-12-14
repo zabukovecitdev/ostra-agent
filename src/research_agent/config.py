@@ -28,3 +28,8 @@ SEARXNG_URL = os.getenv("SEARXNG_URL") or None
 
 # Seconds to wait for one search request.
 SEARCH_TIMEOUT = float(os.getenv("SEARCH_TIMEOUT", "10"))
+
+# Langfuse tracing (optional). Tracing is on only when both keys are set.
+# The Langfuse library reads these same variables itself, plus LANGFUSE_BASE_URL for where to send traces.
+LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY") or None
+LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY") or None

@@ -18,6 +18,7 @@ from research_agent import config
 from research_agent.llm import pick_best, pick_related_topics, plan_queries
 from research_agent.models import Resource, SearchHit
 from research_agent.search import search_web
+from research_agent.tracing import run_config
 
 log = logging.getLogger(__name__)
 
@@ -135,5 +136,6 @@ graph = builder.compile()
 
 def research(topic: str, max_links: int = config.MAX_LINKS) -> list[Resource]:
     """Run the whole agent and return the best links for `topic`."""
-    result = graph.invoke({"topic": topic, "max_links": max_links})
+    # run_config() adds Langfuse tracing when it is set up (see tracing.py), otherwise it is empty.
+    result = graph.invoke({"topic": topic, "max_links": max_links}, config=run_config())
     return result["resources"]

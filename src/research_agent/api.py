@@ -27,6 +27,7 @@ from fastapi.responses import StreamingResponse
 
 from research_agent import config
 from research_agent.graph import graph
+from research_agent.tracing import run_config
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +49,9 @@ def research_events(topic: str, max_links: int):
     done = 0  # how many have finished
     try:
         # stream_mode="updates" gives us {step_name: what_the_step_returned} after every step.
-        for update in graph.stream({"topic": topic, "max_links": max_links}, stream_mode="updates"):
+        # run_config() adds Langfuse tracing when it is set up (see tracing.py).
+        state = {"topic": topic, "max_links": max_links}
+        for update in graph.stream(state, config=run_config(), stream_mode="updates"):
             for step, output in update.items():
                 output = output or {}
                 if step == "expand_topics":
