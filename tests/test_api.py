@@ -28,6 +28,7 @@ def fake_agent(monkeypatch):
     def fake_pick_best(topic, hits, k):
         return Selection(picks=[Pick(index=i, kind="article", reason="good") for i in range(len(hits))])
 
+    monkeypatch.setattr(graph, "pick_related_topics", lambda topic, k: ["tokio"])
     monkeypatch.setattr(graph, "plan_queries", lambda topic, n: ["a tutorial", "b docs"])
     monkeypatch.setattr(graph, "search_web", fake_search_web)
     monkeypatch.setattr(graph, "pick_best", fake_pick_best)
@@ -40,31 +41,39 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent):
         events = parse_sse(response.read().decode())
 
     types = [event for event, _ in events]
-    assert types == ["status", "plan", "status", "search", "search", "search", "status", "result", "done"]
+    assert types == [
+        *["status", "topics", "status", "plan", "status"],
+        *["search", "search", "search", "search", "status", "result", "done"],
+    ]
     assert [data["stage"] for event, data in events if event == "status"] == [
+        "exploring",
         "planning",
         "searching",
         "ranking",
     ]
-    assert events[1][1]["queries"] == ["rust", "a tutorial", "b docs"]
+    assert events[1][1] == {"related": ["tokio"]}
+    assert events[3][1]["queries"] == ["rust", "a tutorial", "b docs", "tokio"]
     searches = [data for event, data in events if event == "search"]
-    assert sorted(data["query"] for data in searches) == ["a tutorial", "b docs", "rust"]
-    assert [data["done"] for data in searches] == [1, 2, 3]
-    assert all(data["total"] == 3 for data in searches)
+    assert sorted(data["query"] for data in searches) == ["a tutorial", "b docs", "rust", "tokio"]
+    assert [data["done"] for data in searches] == [1, 2, 3, 4]
+    assert all(data["total"] == 4 for data in searches)
     assert len(events[-2][1]["resources"]) == 2  # max_links from the query string
 
 
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
-    def broken_plan_queries(topic, n):
+    def broken_model(topic, n):
         raise ConnectionError("ollama unreachable")
 
-    monkeypatch.setattr(graph, "plan_queries", broken_plan_queries)
+    monkeypatch.setattr(graph, "pick_related_topics", broken_model)
+    monkeypatch.setattr(graph, "plan_queries", broken_model)
 
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
         events = parse_sse(response.read().decode())
 
-    assert [event for event, _ in events] == ["status", "error", "done"]
-    assert "ollama unreachable" in events[1][1]["message"]
+    # A failed related-topics call is skipped; the run fails at plan.
+    assert [event for event, _ in events] == ["status", "topics", "status", "error", "done"]
+    assert events[1][1] == {"related": []}
+    assert "ollama unreachable" in events[3][1]["message"]
 
 
 def test_stream_validates_parameters():

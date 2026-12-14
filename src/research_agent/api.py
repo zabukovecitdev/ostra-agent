@@ -7,7 +7,8 @@ Run with `research-agent-api` (or `uvicorn research_agent.api:app`).
 
 Events, in the order they arrive:
 
-- status  {"stage": "planning" | "searching" | "ranking"}
+- status  {"stage": "exploring" | "planning" | "searching" | "ranking"}
+- topics  {"related": [...]}  (topics the model suggests alongside the one asked for; may be empty)
 - plan    {"queries": [...]}
 - search  {"query": str, "hits": int, "done": int, "total": int}  (one per query, as each finishes)
 - result  {"resources": [Resource, ...]}
@@ -42,7 +43,7 @@ def research_events(topic: str, max_links: int):
 
     This is a generator: every `yield` sends one message to the browser right away.
     """
-    yield sse("status", {"stage": "planning"})
+    yield sse("status", {"stage": "exploring"})
     total = 0  # how many searches will run
     done = 0  # how many have finished
     try:
@@ -50,7 +51,10 @@ def research_events(topic: str, max_links: int):
         for update in graph.stream({"topic": topic, "max_links": max_links}, stream_mode="updates"):
             for step, output in update.items():
                 output = output or {}
-                if step == "plan":
+                if step == "expand_topics":
+                    yield sse("topics", {"related": output.get("related_topics", [])})
+                    yield sse("status", {"stage": "planning"})
+                elif step == "plan":
                     total = len(output["queries"])
                     yield sse("plan", {"queries": output["queries"]})
                     yield sse("status", {"stage": "searching"})

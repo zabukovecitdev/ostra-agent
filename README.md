@@ -145,6 +145,7 @@ Wikidata and OpenStreetMap engines stay off without one.
 | `OLLAMA_BASE_URL` | `https://ollama.example.com` | Ollama server |
 | `OLLAMA_MODEL` | `qwen3.5:9b` | Model name |
 | `LL_NUM_QUERIES` | `4` | Search queries the model writes |
+| `LL_NUM_RELATED_TOPICS` | `3` | Related topics the model suggests; each is searched too (`0` turns this off) |
 | `LL_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `LL_MAX_LINKS` | `10` | Links returned |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |

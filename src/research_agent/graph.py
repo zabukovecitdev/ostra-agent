@@ -6,6 +6,7 @@ Each step is a plain function. It gets the current state (a dict) and returns
 only the keys it wants to change. LangGraph merges that into the state and runs the next step.
 """
 
+import logging
 import operator
 from typing import Annotated, TypedDict
 from urllib.parse import urlsplit, urlunsplit
@@ -14,9 +15,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 from research_agent import config
-from research_agent.llm import pick_best, plan_queries
+from research_agent.llm import pick_best, pick_related_topics, plan_queries
 from research_agent.models import Resource, SearchHit
 from research_agent.search import search_web
+
+log = logging.getLogger(__name__)
 
 
 class State(TypedDict):
@@ -24,9 +27,8 @@ class State(TypedDict):
 
     topic: str  # input: what to learn about
     max_links: int  # input: how many links to return
+    related_topics: list[str]  # written by expand_topics: topics worth learning alongside `topic`
     queries: list[str]  # written by plan
-    # Every search step adds its results to these lists. `operator.add` tells LangGraph
-    # to join the lists (old + new) instead of replacing one with the other.
     hits: Annotated[list[SearchHit], operator.add]
     searched: Annotated[list[str], operator.add]  # queries that finished, used for progress updates
     resources: list[Resource]  # written by rank: the final answer
@@ -54,18 +56,31 @@ def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
     return unique
 
 
-# ---- The steps ----
+def expand_topics(state: State) -> dict:
+    """Ask the model for topics worth learning alongside the one the user asked about."""
+    topic = state["topic"]
+    if config.NUM_RELATED_TOPICS <= 0:
+        return {"related_topics": []}
+    try:
+        suggestions = pick_related_topics(topic, config.NUM_RELATED_TOPICS)
+    except Exception as error:  # related topics are extra: search the topic alone instead of failing
+        log.warning("could not get related topics for %r: %s", topic, error)
+        return {"related_topics": []}
+    related = [t.strip() for t in suggestions]
+    # Drop blanks and anything that repeats the topic itself; dict.fromkeys removes duplicates.
+    related = [t for t in dict.fromkeys(related) if t and t.lower() != topic.lower()]
+    return {"related_topics": related[: config.NUM_RELATED_TOPICS]}
 
 
 def plan(state: State) -> dict:
-    """Ask the model which web searches to run."""
+    """Ask the model which web searches to run, and search each related topic too."""
     topic = state["topic"]
+    related = state.get("related_topics", [])
     queries = [q.strip() for q in plan_queries(topic, config.NUM_QUERIES)]
-    queries = [q for q in queries if q]
+    queries = [q for q in queries if q][: config.NUM_QUERIES]
     # Always search the plain topic too, in case the model's queries are off.
     # dict.fromkeys removes duplicates and keeps the order.
-    queries = list(dict.fromkeys([topic, *queries]))
-    return {"queries": queries[: config.NUM_QUERIES + 1]}
+    return {"queries": list(dict.fromkeys([topic, *queries, *related]))}
 
 
 def send_to_search(state: State) -> list[Send]:
@@ -106,10 +121,12 @@ def rank(state: State) -> dict:
 # ---- Wire the steps together ----
 
 builder = StateGraph(State)
+builder.add_node("expand_topics", expand_topics)
 builder.add_node("plan", plan)
 builder.add_node("search", run_search)
 builder.add_node("rank", rank)
-builder.add_edge(START, "plan")
+builder.add_edge(START, "expand_topics")
+builder.add_edge("expand_topics", "plan")  # plan needs the related topics
 builder.add_conditional_edges("plan", send_to_search, ["search"])
 builder.add_edge("search", "rank")  # rank waits until every search has finished
 builder.add_edge("rank", END)

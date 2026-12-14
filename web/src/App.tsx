@@ -105,6 +105,7 @@ function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> 
 
 // Each stage of the agent gets its own orb animation.
 const orbStates: Record<Stage, OrbState> = {
+  exploring: 'composing',
   planning: 'composing',
   searching: 'searching',
   ranking: 'solving',
@@ -112,6 +113,8 @@ const orbStates: Record<Stage, OrbState> = {
 
 function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
   switch (state.stage) {
+    case 'exploring':
+      return 'Finding related topics'
     case 'planning':
       return 'Planning searches'
     case 'searching':
@@ -126,12 +129,25 @@ function Steps({ steps, compact }: { steps: Step[]; compact: boolean }) {
   return (
     <ol className={cn('mt-6 w-full space-y-2 transition-opacity duration-500', compact && 'opacity-60')}>
       {steps.map((step) => (
-        <li key={step.id} className="fade-up text-muted-foreground flex items-center gap-3 text-sm">
-          <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
-            <Check className="size-3" strokeWidth={2.5} />
-          </span>
-          <span className="truncate">{step.label}</span>
-          {step.detail && <span className="text-muted-foreground/70 ml-auto shrink-0 tabular-nums">{step.detail}</span>}
+        <li key={step.id} className="fade-up text-muted-foreground text-sm">
+          <div className="flex items-center gap-3">
+            <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
+              <Check className="size-3" strokeWidth={2.5} />
+            </span>
+            <span className="truncate">{step.label}</span>
+            {step.detail && (
+              <span className="text-muted-foreground/70 ml-auto shrink-0 tabular-nums">{step.detail}</span>
+            )}
+          </div>
+          {step.tags && (
+            <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-8" aria-label="Related topics">
+              {step.tags.map((tag) => (
+                <li key={tag} className="bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 text-xs">
+                  {tag}
+                </li>
+              ))}
+            </ul>
+          )}
         </li>
       ))}
     </ol>

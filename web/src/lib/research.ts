@@ -8,10 +8,10 @@ export type Resource = {
   reason: string
 }
 
-export type Stage = 'planning' | 'searching' | 'ranking'
+export type Stage = 'exploring' | 'planning' | 'searching' | 'ranking'
 
-/** A finished step, shown in the timeline. */
-export type Step = { id: string; label: string; detail?: string }
+/** A finished step, shown in the timeline. `tags` are shown as chips under it. */
+export type Step = { id: string; label: string; detail?: string; tags?: string[] }
 
 export type ResearchState =
   | { phase: 'idle' }
@@ -51,7 +51,7 @@ export function useResearch(maxLinks = 10) {
       sourceRef.current = source
       let finished = false
 
-      setState({ phase: 'running', topic, stage: 'planning', done: 0, total: 0, steps: [] })
+      setState({ phase: 'running', topic, stage: 'exploring', done: 0, total: 0, steps: [] })
 
       const update = (fn: (s: ResearchState) => ResearchState) => {
         if (sourceRef.current === source) setState(fn)
@@ -61,6 +61,22 @@ export function useResearch(maxLinks = 10) {
       source.addEventListener('status', (e) => {
         const { stage } = parse(e) as { stage: Stage }
         update((s) => (s.phase === 'running' ? { ...s, stage } : s))
+      })
+
+      source.addEventListener('topics', (e) => {
+        const { related } = parse(e) as { related: string[] }
+        if (!related.length) return
+        update((s) =>
+          s.phase === 'running'
+            ? {
+                ...s,
+                steps: [
+                  ...s.steps,
+                  { id: 'topics', label: `Found ${plural(related.length, 'related topic')}`, tags: related },
+                ],
+              }
+            : s,
+        )
       })
 
       source.addEventListener('plan', (e) => {

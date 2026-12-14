@@ -30,8 +30,13 @@ http
     const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
 
     const queries = [`${topic} tutorial`, `${topic} official documentation`, `${topic} explained`, `${topic} best practices`]
+    const related = ['Futures and the Poll trait', 'Tokio runtime internals', 'Pinning in Rust']
+    send('status', { stage: 'exploring' })
+    await sleep(1200)
+    send('topics', { related })
     send('status', { stage: 'planning' })
     await sleep(1400)
+    queries.push(...related)
     send('plan', { queries })
     send('status', { stage: 'searching' })
     for (const [i, query] of queries.entries()) {

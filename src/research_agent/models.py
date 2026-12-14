@@ -22,6 +22,12 @@ class SearchPlan(BaseModel):
     queries: list[str] = Field(description="Distinct web search queries, most useful first.")
 
 
+class RelatedTopics(BaseModel):
+    """LLM output: topics related to the one the user asked about."""
+
+    topics: list[str] = Field(description="Short, specific, searchable topic names.")
+
+
 class Pick(BaseModel):
     """LLM output: one chosen search result, referenced by its index."""
 

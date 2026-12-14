@@ -8,11 +8,13 @@ import os
 
 # The Ollama server and model that plan the searches and rank the results.
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "https://ollama.example.com")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:9b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
 
-# How many search queries the model writes, how many results each query fetches,
+# How many search queries the model writes, how many related topics it suggests
+# (each one is searched too; 0 turns this off), how many results each query fetches,
 # and how many links the agent returns at the end.
 NUM_QUERIES = int(os.getenv("LL_NUM_QUERIES", "4"))
+NUM_RELATED_TOPICS = int(os.getenv("LL_NUM_RELATED_TOPICS", "3"))
 RESULTS_PER_QUERY = int(os.getenv("LL_RESULTS_PER_QUERY", "8"))
 MAX_LINKS = int(os.getenv("LL_MAX_LINKS", "10"))
 

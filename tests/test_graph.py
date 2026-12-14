@@ -9,9 +9,12 @@ def hit(url, title="t"):
     return SearchHit(url=url, title=title, snippet="s")
 
 
-def fake_agent(monkeypatch, queries, results, picks):
+def fake_agent(monkeypatch, queries, results, picks, related=()):
     """Replace the model and the search. Returns a dict that records what was called."""
     calls = {"searched": [], "ranked_hits": None}
+
+    def fake_pick_related_topics(topic, k):
+        return list(related)
 
     def fake_plan_queries(topic, n):
         return queries
@@ -24,6 +27,7 @@ def fake_agent(monkeypatch, queries, results, picks):
         calls["ranked_hits"] = hits
         return Selection(picks=picks)
 
+    monkeypatch.setattr(graph, "pick_related_topics", fake_pick_related_topics)
     monkeypatch.setattr(graph, "plan_queries", fake_plan_queries)
     monkeypatch.setattr(graph, "search_web", fake_search_web)
     monkeypatch.setattr(graph, "pick_best", fake_pick_best)
@@ -96,3 +100,37 @@ def test_returns_empty_without_ranking_when_search_finds_nothing(monkeypatch):
 
     assert graph.research("void", max_links=10) == []
     assert calls["ranked_hits"] is None
+
+
+def test_searches_related_topics_too(monkeypatch):
+    related = ["Kubernetes", " ", "docker", "Kubernetes"]
+    calls = fake_agent(monkeypatch, ["docker tutorial"], {}, [], related=related)
+
+    graph.research("Docker", max_links=10)
+
+    # Blanks, repeats and the topic itself are dropped from the related topics.
+    assert sorted(calls["searched"]) == ["Docker", "Kubernetes", "docker tutorial"]
+
+
+def test_limits_related_topics_and_can_turn_them_off(monkeypatch):
+    monkeypatch.setattr(config, "NUM_RELATED_TOPICS", 1)
+    calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
+    graph.research("x", max_links=10)
+    assert sorted(calls["searched"]) == ["a", "x"]
+
+    monkeypatch.setattr(config, "NUM_RELATED_TOPICS", 0)
+    calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
+    graph.research("x", max_links=10)
+    assert calls["searched"] == ["x"]
+
+
+def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
+    calls = fake_agent(monkeypatch, ["x tutorial"], {}, [])
+
+    def broken_pick_related_topics(topic, k):
+        raise ValueError("Invalid json output")
+
+    monkeypatch.setattr(graph, "pick_related_topics", broken_pick_related_topics)
+    graph.research("x", max_links=10)
+
+    assert sorted(calls["searched"]) == ["x", "x tutorial"]

@@ -1,7 +1,7 @@
 import importlib
 
 from research_agent import config, llm
-from research_agent.models import SearchHit, SearchPlan, Selection
+from research_agent.models import RelatedTopics, SearchHit, SearchPlan, Selection
 
 
 def test_config_reads_environment(monkeypatch):
@@ -60,6 +60,15 @@ def test_plan_queries_asks_for_a_search_plan(monkeypatch):
     assert llm.plan_queries("rust", 2) == ["a", "b"]
     assert model.schema is SearchPlan
     assert "rust" in model.prompt
+
+
+def test_pick_related_topics_asks_for_related_topics(monkeypatch):
+    model = FakeModel(RelatedTopics(topics=["Kubernetes", "cgroups"]))
+    monkeypatch.setattr(llm, "get_model", lambda: model)
+
+    assert llm.pick_related_topics("Docker", 2) == ["Kubernetes", "cgroups"]
+    assert model.schema is RelatedTopics
+    assert "Docker" in model.prompt and "exactly 2 topics" in model.prompt
 
 
 def test_pick_best_puts_candidates_in_the_prompt(monkeypatch):
