@@ -1,8 +1,8 @@
-"""Graph tests. The model and the web search are replaced with fakes using pytest's
+"""Research agent tests. The model and the web search are replaced with fakes using pytest's
 `monkeypatch`, so these tests need neither Ollama nor the network."""
 
-from research_agent import config, graph
-from research_agent.rank import Pick, Selection
+from research_agent import agents, config, nodes
+from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
 from research_agent.search import SearchHit
 
 
@@ -14,24 +14,20 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
     """Replace the model and the search. Returns a dict that records what was called."""
     calls = {"searched": [], "ranked_hits": None}
 
-    def fake_pick_related_topics(topic, k):
-        return list(related)
-
-    def fake_plan_queries(topic, n):
-        return queries
+    def fake_ask(schema, prompt):
+        if schema is RelatedTopics:
+            return RelatedTopics(topics=list(related))
+        if schema is SearchPlan:
+            return SearchPlan(queries=queries)
+        calls["ranked_hits"] = [line for line in prompt.splitlines() if " | https://" in line]
+        return Selection(picks=picks)
 
     def fake_search_web(query, max_results):
         calls["searched"].append(query)
         return results.get(query, [])[:max_results]
 
-    def fake_pick_best(topic, hits, k):
-        calls["ranked_hits"] = hits
-        return Selection(picks=picks)
-
-    monkeypatch.setattr(graph, "pick_related_topics", fake_pick_related_topics)
-    monkeypatch.setattr(graph, "plan_queries", fake_plan_queries)
-    monkeypatch.setattr(graph, "search_web", fake_search_web)
-    monkeypatch.setattr(graph, "pick_best", fake_pick_best)
+    monkeypatch.setattr(nodes, "ask", fake_ask)
+    monkeypatch.setattr(nodes, "search_web", fake_search_web)
     return calls
 
 
@@ -49,7 +45,7 @@ def test_searches_topic_and_planned_queries_and_maps_picks(monkeypatch):
     ]
     calls = fake_agent(monkeypatch, ["langgraph tutorial", "  "], results, picks)
 
-    resources = graph.research("langgraph", max_links=10)
+    resources = agents.research("langgraph", max_links=10)
 
     assert sorted(calls["searched"]) == ["langgraph", "langgraph tutorial"]
     assert len(calls["ranked_hits"]) == 2  # duplicate removed before ranking
@@ -68,7 +64,7 @@ def test_drops_invalid_and_repeated_indexes(monkeypatch):
     ]
     fake_agent(monkeypatch, [], {"x": [hit("https://a.com", "A"), hit("https://b.com", "B")]}, picks)
 
-    resources = graph.research("x", max_links=10)
+    resources = agents.research("x", max_links=10)
 
     assert [r.url for r in resources] == ["https://b.com"]
 
@@ -79,7 +75,7 @@ def test_respects_max_links_and_query_limit(monkeypatch):
     picks = [Pick(index=i, kind="other", reason="r") for i in range(5)]
     calls = fake_agent(monkeypatch, ["a", "b", "c"], {"q": hits}, picks)
 
-    resources = graph.research("q", max_links=2)
+    resources = agents.research("q", max_links=2)
 
     assert sorted(calls["searched"]) == ["a", "q"]
     assert len(resources) == 2
@@ -88,7 +84,7 @@ def test_respects_max_links_and_query_limit(monkeypatch):
 def test_returns_empty_without_ranking_when_search_finds_nothing(monkeypatch):
     calls = fake_agent(monkeypatch, ["nothing"], {}, [])
 
-    assert graph.research("void", max_links=10) == []
+    assert agents.research("void", max_links=10) == []
     assert calls["ranked_hits"] is None
 
 
@@ -96,7 +92,7 @@ def test_searches_related_topics_too(monkeypatch):
     related = ["Kubernetes", " ", "docker", "Kubernetes"]
     calls = fake_agent(monkeypatch, ["docker tutorial"], {}, [], related=related)
 
-    graph.research("Docker", max_links=10)
+    agents.research("Docker", max_links=10)
 
     # Blanks, repeats and the topic itself are dropped from the related topics.
     assert sorted(calls["searched"]) == ["Docker", "Kubernetes", "docker tutorial"]
@@ -105,22 +101,26 @@ def test_searches_related_topics_too(monkeypatch):
 def test_limits_related_topics_and_can_turn_them_off(monkeypatch):
     monkeypatch.setattr(config, "NUM_RELATED_TOPICS", 1)
     calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
-    graph.research("x", max_links=10)
+    agents.research("x", max_links=10)
     assert sorted(calls["searched"]) == ["a", "x"]
 
     monkeypatch.setattr(config, "NUM_RELATED_TOPICS", 0)
     calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
-    graph.research("x", max_links=10)
+    agents.research("x", max_links=10)
     assert calls["searched"] == ["x"]
 
 
 def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
     calls = fake_agent(monkeypatch, ["x tutorial"], {}, [])
 
-    def broken_pick_related_topics(topic, k):
-        raise ValueError("Invalid json output")
+    working_ask = nodes.ask
 
-    monkeypatch.setattr(graph, "pick_related_topics", broken_pick_related_topics)
-    graph.research("x", max_links=10)
+    def ask_with_broken_related_topics(schema, prompt):
+        if schema is RelatedTopics:
+            raise ValueError("Invalid json output")
+        return working_ask(schema, prompt)
+
+    monkeypatch.setattr(nodes, "ask", ask_with_broken_related_topics)
+    agents.research("x", max_links=10)
 
     assert sorted(calls["searched"]) == ["x", "x tutorial"]

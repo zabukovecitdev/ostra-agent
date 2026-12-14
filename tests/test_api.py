@@ -3,9 +3,9 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from research_agent import graph
+from research_agent import nodes
 from research_agent.api import app
-from research_agent.rank import Pick, Selection
+from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
 from research_agent.search import SearchHit
 
 client = TestClient(app)
@@ -26,13 +26,15 @@ def fake_agent(monkeypatch):
     def fake_search_web(query, max_results):
         return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
 
-    def fake_pick_best(topic, hits, k):
-        return Selection(picks=[Pick(index=i, kind="article", reason="good") for i in range(len(hits))])
+    def fake_ask(schema, prompt):
+        if schema is RelatedTopics:
+            return RelatedTopics(topics=["tokio"])
+        if schema is SearchPlan:
+            return SearchPlan(queries=["a tutorial", "b docs"])
+        return Selection(picks=[Pick(index=i, kind="article", reason="good") for i in range(4)])
 
-    monkeypatch.setattr(graph, "pick_related_topics", lambda topic, k: ["tokio"])
-    monkeypatch.setattr(graph, "plan_queries", lambda topic, n: ["a tutorial", "b docs"])
-    monkeypatch.setattr(graph, "search_web", fake_search_web)
-    monkeypatch.setattr(graph, "pick_best", fake_pick_best)
+    monkeypatch.setattr(nodes, "ask", fake_ask)
+    monkeypatch.setattr(nodes, "search_web", fake_search_web)
 
 
 def test_stream_reports_progress_and_ends_with_results(fake_agent):
@@ -62,11 +64,10 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent):
 
 
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
-    def broken_model(topic, n):
+    def broken_model(schema, prompt):
         raise ConnectionError("ollama unreachable")
 
-    monkeypatch.setattr(graph, "pick_related_topics", broken_model)
-    monkeypatch.setattr(graph, "plan_queries", broken_model)
+    monkeypatch.setattr(nodes, "ask", broken_model)
 
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
         events = parse_sse(response.read().decode())

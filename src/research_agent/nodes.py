@@ -1,27 +1,22 @@
-"""The agent itself, as a LangGraph graph:
-
-    START -> expand_topics -> plan -> search (one per query, in parallel) -> rank -> END
-
-Each step's model, prompt and model call live in their own module (topics, plan, search, rank);
-this file only says what each step reads and writes, and wires them together.
+"""The steps of the agent, and the state they share. agents.py wires them together.
 
 Each step is a plain function. It gets the current state (a dict) and returns
 only the keys it wants to change. LangGraph merges that into the state and runs the next step.
+The prompts are in prompts.py, and the shapes the model answers with are in models.py.
 """
 
 import logging
 import operator
 from typing import Annotated, TypedDict
+from urllib.parse import urlsplit, urlunsplit
 
-from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 from research_agent import config
-from research_agent.plan import plan_queries
-from research_agent.rank import Resource, dedupe, pick_best, to_resources
+from research_agent.llm import ask
+from research_agent.models import RelatedTopics, Resource, SearchPlan, Selection
+from research_agent.prompts import PLAN_PROMPT, RANK_PROMPT, RELATED_TOPICS_PROMPT
 from research_agent.search import SearchHit, search_web
-from research_agent.topics import pick_related_topics
-from research_agent.tracing import run_config
 
 log = logging.getLogger(__name__)
 
@@ -38,31 +33,30 @@ class State(TypedDict):
     resources: list[Resource]  # written by rank: the final answer
 
 
-# ---- The steps. Each one calls into its own module: topics, plan, search, rank ----
-
-
 def expand_topics(state: State) -> dict:
     """Ask the model for topics worth learning alongside the one the user asked about."""
     topic = state["topic"]
-    if config.NUM_RELATED_TOPICS <= 0:
+    k = config.NUM_RELATED_TOPICS
+    if k <= 0:
         return {"related_topics": []}
     try:
-        suggestions = pick_related_topics(topic, config.NUM_RELATED_TOPICS)
+        suggestions = ask(RelatedTopics, RELATED_TOPICS_PROMPT.format(topic=topic, k=k)).topics
     except Exception as error:  # related topics are extra: search the topic alone instead of failing
         log.warning("could not get related topics for %r: %s", topic, error)
         return {"related_topics": []}
     related = [t.strip() for t in suggestions]
     # Drop blanks and anything that repeats the topic itself; dict.fromkeys removes duplicates.
     related = [t for t in dict.fromkeys(related) if t and t.lower() != topic.lower()]
-    return {"related_topics": related[: config.NUM_RELATED_TOPICS]}
+    return {"related_topics": related[:k]}
 
 
 def plan(state: State) -> dict:
     """Ask the model which web searches to run, and search each related topic too."""
     topic = state["topic"]
     related = state.get("related_topics", [])
-    queries = [q.strip() for q in plan_queries(topic, config.NUM_QUERIES)]
-    queries = [q for q in queries if q][: config.NUM_QUERIES]
+    k = config.NUM_QUERIES
+    queries = [q.strip() for q in ask(SearchPlan, PLAN_PROMPT.format(topic=topic, k=k)).queries]
+    queries = [q for q in queries if q][:k]
     # Always search the plain topic too, in case the model's queries are off.
     # dict.fromkeys removes duplicates and keeps the order.
     return {"queries": list(dict.fromkeys([topic, *queries, *related]))}
@@ -88,27 +82,53 @@ def rank(state: State) -> dict:
         return {"resources": []}
 
     max_links = state["max_links"]
-    selection = pick_best(state["topic"], hits, max_links)
+    prompt = RANK_PROMPT.format(topic=state["topic"], candidates=format_candidates(hits), k=max_links)
+    selection = ask(Selection, prompt)
     return {"resources": to_resources(hits, selection, max_links)}
 
 
-# ---- Wire the steps together ----
-
-builder = StateGraph(State)
-builder.add_node("expand_topics", expand_topics)
-builder.add_node("plan", plan)
-builder.add_node("search", run_search)
-builder.add_node("rank", rank)
-builder.add_edge(START, "expand_topics")
-builder.add_edge("expand_topics", "plan")  # plan needs the related topics
-builder.add_conditional_edges("plan", send_to_search, ["search"])
-builder.add_edge("search", "rank")  # rank waits until every search has finished
-builder.add_edge("rank", END)
-graph = builder.compile()
+# ---- Helpers for rank ----
 
 
-def research(topic: str, max_links: int = config.MAX_LINKS) -> list[Resource]:
-    """Run the whole agent and return the best links for `topic`."""
-    # run_config() adds Langfuse tracing when it is set up (see tracing.py), otherwise it is empty.
-    result = graph.invoke({"topic": topic, "max_links": max_links}, config=run_config())
-    return result["resources"]
+def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
+    """Remove results that point to the same page, keeping the first one."""
+    seen = set()
+    unique = []
+    for hit in hits:
+        key = normalize_url(hit.url)
+        if key not in seen:
+            seen.add(key)
+            unique.append(hit)
+    return unique
+
+
+def format_candidates(hits: list[SearchHit]) -> str:
+    """One numbered line per search result, for the ranking prompt."""
+    lines = []
+    for index, hit in enumerate(hits):
+        lines.append(f"{index}. {hit.title} | {hit.url} | {hit.snippet[:200]}")
+    return "\n".join(lines)
+
+
+def to_resources(hits: list[SearchHit], selection: Selection, max_links: int) -> list[Resource]:
+    """Turn the model's picks into Resources.
+
+    The model refers to results by their index, so it can't invent URLs.
+    Indexes that are out of range or already used are skipped.
+    """
+    resources = []
+    used = set()
+    for pick in selection.picks:
+        if pick.index in used or not 0 <= pick.index < len(hits):
+            continue
+        used.add(pick.index)
+        hit = hits[pick.index]
+        resources.append(Resource(url=hit.url, title=hit.title, kind=pick.kind, reason=pick.reason))
+    return resources[:max_links]
+
+
+def normalize_url(url: str) -> str:
+    """Key used to spot duplicates: drop scheme, 'www.', fragment and trailing slash."""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.lower().removeprefix("www.")
+    return urlunsplit(("", host, parts.path.rstrip("/"), parts.query, ""))

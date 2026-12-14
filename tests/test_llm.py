@@ -1,7 +1,7 @@
 from langchain_core.runnables import RunnableLambda
 
 from research_agent import config, llm
-from research_agent.plan import SearchPlan
+from research_agent.models import SearchPlan
 
 
 def test_get_model_uses_config(monkeypatch):
