@@ -1,35 +1,61 @@
-import importlib
+import pytest
 
-from research_agent import config
+from research_agent.config import Settings, load_settings
 
 
-def test_config_reads_environment(monkeypatch):
+@pytest.fixture(autouse=True)
+def no_env_file(monkeypatch, tmp_path):
+    """Run each test in an empty folder, so a local .env file can't change the result."""
+    monkeypatch.chdir(tmp_path)
+
+
+def test_reads_environment(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434")
     monkeypatch.setenv("OLLAMA_MODEL", "qwen3:8b")
     monkeypatch.setenv("LL_MAX_LINKS", "3")
     monkeypatch.setenv("SEARCH_PROVIDERS", " DuckDuckGo , searxng ")
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
     monkeypatch.setenv("SEARCH_TIMEOUT", "4.5")
-    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
-    try:
-        importlib.reload(config)  # read the environment again
-        assert config.OLLAMA_MODEL == "qwen3:8b"
-        assert config.MAX_LINKS == 3
-        assert config.OLLAMA_BASE_URL == "https://ollama.example.com"
-        assert config.SEARCH_PROVIDERS == ["duckduckgo", "searxng"]
-        assert config.SEARXNG_URL == "http://searxng:8080"
-        assert config.SEARCH_TIMEOUT == 4.5
-    finally:
-        monkeypatch.undo()
-        importlib.reload(config)  # back to the real environment for the other tests
+
+    settings = Settings()
+
+    assert settings.ollama_model == "qwen3:8b"
+    assert settings.max_links == 3
+    assert str(settings.ollama_base_url) == "http://ollama.test:11434/"
+    assert settings.search_providers == ["duckduckgo", "searxng"]
+    assert str(settings.searxng_url) == "http://searxng:8080/"
+    assert settings.search_timeout == 4.5
 
 
-def test_config_defaults_search_order(monkeypatch):
+def test_empty_values_use_defaults(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434")
     monkeypatch.setenv("SEARCH_PROVIDERS", "")
-    monkeypatch.delenv("SEARXNG_URL", raising=False)
-    try:
-        importlib.reload(config)
-        assert config.SEARCH_PROVIDERS == ["searxng", "duckduckgo"]
-        assert config.SEARXNG_URL is None
-    finally:
-        monkeypatch.undo()
-        importlib.reload(config)
+    monkeypatch.setenv("SEARXNG_URL", "")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "")
+
+    settings = Settings()
+
+    assert settings.search_providers == ["searxng", "duckduckgo"]
+    assert settings.searxng_url is None
+    assert settings.langfuse_public_key is None
+
+
+def test_reads_dotenv_file(monkeypatch, tmp_path):
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    (tmp_path / ".env").write_text("OLLAMA_BASE_URL=http://from-dotenv:11434\n")
+
+    assert str(Settings().ollama_base_url) == "http://from-dotenv:11434/"
+
+
+def test_stops_with_one_line_per_problem(monkeypatch):
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    monkeypatch.setenv("LL_NUM_QUERIES", "0")
+    monkeypatch.setenv("SEARCH_PROVIDERS", "searxng,bing")
+
+    with pytest.raises(SystemExit) as stop:
+        load_settings()
+
+    message = str(stop.value.code)
+    assert "OLLAMA_BASE_URL: required" in message
+    assert "LL_NUM_QUERIES: Input should be greater than 0 (got '0')" in message
+    assert "SEARCH_PROVIDERS: Input should be 'searxng' or 'duckduckgo' (got 'bing')" in message

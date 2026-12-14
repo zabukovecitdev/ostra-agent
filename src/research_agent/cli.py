@@ -8,8 +8,8 @@ import sys
 from rich.console import Console
 from rich.logging import RichHandler
 
-from research_agent import config
 from research_agent.agents import research
+from research_agent.config import settings
 from research_agent.tracing import flush
 
 
@@ -19,7 +19,7 @@ def main() -> int:
     parser.add_argument("--model", help="Ollama model name (default: $OLLAMA_MODEL)")
     parser.add_argument("--base-url", help="Ollama base URL (default: $OLLAMA_BASE_URL)")
     parser.add_argument(
-        "-n", "--max-links", type=int, default=config.MAX_LINKS, help="How many links to return"
+        "-n", "--max-links", type=int, default=settings.max_links, help="How many links to return"
     )
     parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -34,9 +34,9 @@ def main() -> int:
     )
     logging.getLogger("research_agent").setLevel(logging.INFO)
     if args.model:
-        config.OLLAMA_MODEL = args.model
+        settings.ollama_model = args.model
     if args.base_url:
-        config.OLLAMA_BASE_URL = args.base_url
+        settings.ollama_base_url = args.base_url
 
     resources = research(args.topic, args.max_links)
     flush()  # send the Langfuse trace before the program ends (does nothing without Langfuse)

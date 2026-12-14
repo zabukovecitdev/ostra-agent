@@ -5,7 +5,7 @@ There are two backends, one function each:
 - `search_searxng`: our self-hosted SearXNG server (the default).
 - `search_duckduckgo`: DuckDuckGo-style search through the `ddgs` library, as a fallback.
 
-`search_web` tries them in the order given by `config.SEARCH_PROVIDERS` and returns
+`search_web` tries them in the order given by `settings.search_providers` and returns
 the first non-empty result. To add a backend, write one more function and add it to `PROVIDERS`.
 """
 
@@ -17,7 +17,7 @@ import httpx
 from ddgs import DDGS
 from pydantic import BaseModel
 
-from research_agent import config
+from research_agent.config import settings
 
 log = logging.getLogger(__name__)
 
@@ -40,10 +40,10 @@ class SearchHit(BaseModel):
 def search_searxng(query: str, max_results: int) -> list[SearchHit]:
     """Search with SearXNG's JSON API. Raises an error if the server is down or misconfigured."""
     response = httpx.get(
-        config.SEARXNG_URL.rstrip("/") + "/search",
+        str(settings.searxng_url).rstrip("/") + "/search",
         params={"q": query, "format": "json"},
         headers={"Accept": "application/json"},
-        timeout=config.SEARCH_TIMEOUT,
+        timeout=settings.search_timeout,
     )
     if response.status_code == 403:
         raise RuntimeError("SearXNG refused JSON; add json to search.formats in searxng/settings.yml")
@@ -70,7 +70,7 @@ def search_duckduckgo(query: str, max_results: int) -> list[SearchHit]:
             if attempt:
                 time.sleep(DUCKDUCKGO_RETRY_DELAY_SECONDS * attempt)
             try:
-                rows = DDGS(timeout=int(config.SEARCH_TIMEOUT)).text(query, max_results=max_results)
+                rows = DDGS(timeout=int(settings.search_timeout)).text(query, max_results=max_results)
                 break
             except Exception as error:
                 if attempt == DUCKDUCKGO_RETRIES:
@@ -88,7 +88,7 @@ def search_duckduckgo(query: str, max_results: int) -> list[SearchHit]:
     return hits[:max_results]
 
 
-# The names you can put in SEARCH_PROVIDERS, and the function each one calls.
+# The function each SEARCH_PROVIDERS name calls. Keep the keys in step with `SearchProvider` in config.py.
 PROVIDERS = {
     "searxng": search_searxng,
     "duckduckgo": search_duckduckgo,
@@ -100,11 +100,8 @@ def search_web(query: str, max_results: int) -> list[SearchHit]:
 
     Returns [] when every backend fails, so one bad query can't stop the whole run.
     """
-    for name in config.SEARCH_PROVIDERS:
-        if name not in PROVIDERS:
-            choices = ", ".join(PROVIDERS)
-            raise ValueError(f"Unknown search provider {name!r} in SEARCH_PROVIDERS. Use: {choices}")
-        if name == "searxng" and not config.SEARXNG_URL:
+    for name in settings.search_providers:
+        if name == "searxng" and not settings.searxng_url:
             continue  # SearXNG is not set up, for example a local run without Docker
 
         search = PROVIDERS[name]

@@ -1,7 +1,12 @@
-import pytest
-from langchain_core.runnables import RunnableLambda
+import os
 
-from research_agent import llm
+# The package reads its settings on import, and OLLAMA_BASE_URL has no default.
+os.environ.setdefault("OLLAMA_BASE_URL", "http://ollama.test:11434")
+
+import pytest  # noqa: E402
+from langchain_core.runnables import RunnableLambda  # noqa: E402
+
+from research_agent import llm  # noqa: E402
 
 
 class FakeModel:

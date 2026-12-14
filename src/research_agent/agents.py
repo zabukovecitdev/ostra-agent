@@ -11,13 +11,13 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from research_agent import config
+from research_agent.config import settings
 from research_agent.models import Resource
 from research_agent.nodes import State, expand_topics, plan, rank, run_search, send_to_search
 from research_agent.tracing import run_config
 
 
-def research(topic: str, max_links: int = config.MAX_LINKS) -> list[Resource]:
+def research(topic: str, max_links: int = settings.max_links) -> list[Resource]:
     """Run the whole agent and return the best links for `topic`."""
     result = research_graph.invoke({"topic": topic, "max_links": max_links}, config=new_run_config())
     return result["resources"]

@@ -13,12 +13,12 @@ Usage:
 from langfuse import get_client
 from langfuse.langchain import CallbackHandler
 
-from research_agent import config
+from research_agent.config import settings
 
 
 def tracing_enabled() -> bool:
     """True when both Langfuse keys are set."""
-    return bool(config.LANGFUSE_PUBLIC_KEY and config.LANGFUSE_SECRET_KEY)
+    return bool(settings.langfuse_public_key and settings.langfuse_secret_key)
 
 
 def run_config() -> dict:

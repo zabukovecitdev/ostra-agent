@@ -19,7 +19,7 @@ x-hardening: &hardening
   mem_limit: 512m
 
 x-agent-env: &agent-env
-  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-https://ollama.example.com}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:?set OLLAMA_BASE_URL in .env, e.g. http://localhost:11434}
   OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
   # SearXNG first; DuckDuckGo (ddgs) only when SearXNG errors or finds nothing.
   SEARCH_PROVIDERS: ${SEARCH_PROVIDERS:-searxng,duckduckgo}

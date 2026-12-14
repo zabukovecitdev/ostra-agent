@@ -25,8 +25,8 @@ import uvicorn
 from fastapi import FastAPI, Query
 from fastapi.responses import StreamingResponse
 
-from research_agent import config
 from research_agent.agents import new_run_config, research_graph
+from research_agent.config import settings
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ def healthz() -> dict:
 @app.get("/research/stream")
 def research_stream(
     topic: str = Query(min_length=1, max_length=300, description="What to learn about"),
-    max_links: int = Query(config.MAX_LINKS, ge=1, le=50, description="How many links to return"),
+    max_links: int = Query(settings.max_links, ge=1, le=50, description="How many links to return"),
 ) -> StreamingResponse:
     return StreamingResponse(
         research_events(topic.strip(), max_links),

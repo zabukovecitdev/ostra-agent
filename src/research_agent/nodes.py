@@ -12,7 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from langgraph.types import Send
 
-from research_agent import config
+from research_agent.config import settings
 from research_agent.llm import ask
 from research_agent.models import RelatedTopics, Resource, SearchPlan, Selection
 from research_agent.prompts import PLAN_PROMPT, RANK_PROMPT, RELATED_TOPICS_PROMPT
@@ -36,7 +36,7 @@ class State(TypedDict):
 def expand_topics(state: State) -> dict:
     """Ask the model for topics worth learning alongside the one the user asked about."""
     topic = state["topic"]
-    k = config.NUM_RELATED_TOPICS
+    k = settings.num_related_topics
     if k <= 0:
         return {"related_topics": []}
     try:
@@ -54,7 +54,7 @@ def plan(state: State) -> dict:
     """Ask the model which web searches to run, and search each related topic too."""
     topic = state["topic"]
     related = state.get("related_topics", [])
-    k = config.NUM_QUERIES
+    k = settings.num_queries
     queries = [q.strip() for q in ask(SearchPlan, PLAN_PROMPT.format(topic=topic, k=k)).queries]
     queries = [q for q in queries if q][:k]
     # Always search the plain topic too, in case the model's queries are off.
@@ -71,7 +71,7 @@ def send_to_search(state: State) -> list[Send]:
 def run_search(task: dict) -> dict:
     """Search the web for one query. `task` is the dict given to Send above."""
     query = task["query"]
-    hits = search_web(query, config.RESULTS_PER_QUERY)
+    hits = search_web(query, settings.results_per_query)
     return {"hits": hits, "searched": [query]}
 
 

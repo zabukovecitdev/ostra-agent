@@ -1,7 +1,8 @@
 import httpx
 import pytest
 
-from research_agent import config, search
+from research_agent import search
+from research_agent.config import settings
 from research_agent.search import SearchHit
 
 # ---- SearXNG ----
@@ -24,7 +25,7 @@ def fake_httpx_get(response_status=200, json_body=None, text=None, error=None, s
 
 
 def test_searxng_queries_json_api_and_maps_results(monkeypatch):
-    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080/")
+    monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080/")
     seen = {}
     body = {
         "results": [
@@ -47,7 +48,7 @@ def test_searxng_queries_json_api_and_maps_results(monkeypatch):
 
 
 def test_searxng_with_json_disabled_raises_a_helpful_error(monkeypatch):
-    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080")
     monkeypatch.setattr(httpx, "get", fake_httpx_get(response_status=403))
     with pytest.raises(RuntimeError, match="search.formats"):
         search.search_searxng("q", 5)
@@ -63,7 +64,7 @@ def test_searxng_with_json_disabled_raises_a_helpful_error(monkeypatch):
     ids=["server-error", "not-json", "unreachable"],
 )
 def test_searxng_failures_raise(monkeypatch, fake):
-    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080")
     monkeypatch.setattr(httpx, "get", fake)
     with pytest.raises((httpx.HTTPError, ValueError)):
         search.search_searxng("q", 5)
@@ -111,8 +112,8 @@ def use_providers(monkeypatch, order, **providers):
 
         return fake
 
-    monkeypatch.setattr(config, "SEARCH_PROVIDERS", order)
-    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(settings, "search_providers", order)
+    monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080")
     monkeypatch.setattr(search, "PROVIDERS", {name: make_fake(name, r) for name, r in providers.items()})
     return calls
 
@@ -146,7 +147,7 @@ def test_skips_searxng_without_url(monkeypatch):
     calls = use_providers(
         monkeypatch, ["searxng", "duckduckgo"], searxng=[hit("https://a.com")], duckduckgo=[]
     )
-    monkeypatch.setattr(config, "SEARXNG_URL", None)
+    monkeypatch.setattr(settings, "searxng_url", None)
     search.search_web("q", 5)
     assert calls == ["duckduckgo"]
 
@@ -157,12 +158,6 @@ def test_respects_configured_order(monkeypatch):
     )
     search.search_web("q", 5)
     assert calls == ["duckduckgo", "searxng"]
-
-
-def test_rejects_unknown_provider_names(monkeypatch):
-    use_providers(monkeypatch, ["bing"], duckduckgo=[])
-    with pytest.raises(ValueError, match="bing"):
-        search.search_web("q", 5)
 
 
 def test_duckduckgo_retries_a_failed_search(monkeypatch):

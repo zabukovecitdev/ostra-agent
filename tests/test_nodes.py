@@ -1,6 +1,6 @@
 """Step tests. The model is replaced with the `fake_model` fixture from conftest.py."""
 
-from research_agent import config
+from research_agent.config import settings
 from research_agent.models import RelatedTopics, SearchPlan, Selection
 from research_agent.nodes import (
     dedupe,
@@ -18,7 +18,7 @@ def hit(url, title="t"):
 
 
 def test_expand_topics_asks_for_related_topics(fake_model, monkeypatch):
-    monkeypatch.setattr(config, "NUM_RELATED_TOPICS", 2)
+    monkeypatch.setattr(settings, "num_related_topics", 2)
     model = fake_model(RelatedTopics(topics=["Kubernetes", "cgroups"]))
 
     assert expand_topics({"topic": "Docker"}) == {"related_topics": ["Kubernetes", "cgroups"]}

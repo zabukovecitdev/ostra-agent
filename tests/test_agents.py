@@ -1,7 +1,8 @@
 """Research agent tests. The model and the web search are replaced with fakes using pytest's
 `monkeypatch`, so these tests need neither Ollama nor the network."""
 
-from research_agent import agents, config, nodes
+from research_agent import agents, nodes
+from research_agent.config import settings
 from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
 from research_agent.search import SearchHit
 
@@ -70,7 +71,7 @@ def test_drops_invalid_and_repeated_indexes(monkeypatch):
 
 
 def test_respects_max_links_and_query_limit(monkeypatch):
-    monkeypatch.setattr(config, "NUM_QUERIES", 1)
+    monkeypatch.setattr(settings, "num_queries", 1)
     hits = [hit(f"https://site{i}.com", f"S{i}") for i in range(5)]
     picks = [Pick(index=i, kind="other", reason="r") for i in range(5)]
     calls = fake_agent(monkeypatch, ["a", "b", "c"], {"q": hits}, picks)
@@ -99,12 +100,12 @@ def test_searches_related_topics_too(monkeypatch):
 
 
 def test_limits_related_topics_and_can_turn_them_off(monkeypatch):
-    monkeypatch.setattr(config, "NUM_RELATED_TOPICS", 1)
+    monkeypatch.setattr(settings, "num_related_topics", 1)
     calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
     agents.research("x", max_links=10)
     assert sorted(calls["searched"]) == ["a", "x"]
 
-    monkeypatch.setattr(config, "NUM_RELATED_TOPICS", 0)
+    monkeypatch.setattr(settings, "num_related_topics", 0)
     calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
     agents.research("x", max_links=10)
     assert calls["searched"] == ["x"]
