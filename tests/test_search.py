@@ -5,11 +5,20 @@ from research_agent import search
 from research_agent.config import settings
 from research_agent.search import SearchHit
 
-# ---- SearXNG ----
-
 
 def fake_httpx_get(response_status=200, json_body=None, text=None, error=None, seen=None):
-    """Build a stand-in for httpx.get that returns a canned response."""
+    """Builds a replacement for `httpx.get` that returns a fixed response.
+
+    Args:
+        response_status: The HTTP status of the response.
+        json_body: The JSON body of the response.
+        text: The text body, used when `json_body` is None.
+        error: The exception to raise instead of a response.
+        seen: A dict that records the URL, parameters and timeout of the call.
+
+    Returns:
+        The replacement function.
+    """
 
     def get(url, params=None, headers=None, timeout=None):
         if seen is not None:
@@ -70,9 +79,6 @@ def test_searxng_failures_raise(monkeypatch, fake):
         search.search_searxng("q", 5)
 
 
-# ---- DuckDuckGo ----
-
-
 class FakeDDGS:
     rows = []
 
@@ -92,15 +98,21 @@ def test_duckduckgo_maps_rows_and_skips_missing_urls(monkeypatch):
     assert [(h.url, h.title, h.snippet, h.query) for h in hits] == [("https://a.com", "A", "about a", "q")]
 
 
-# ---- search_web: the fallback between providers ----
-
-
 def hit(url):
     return SearchHit(url=url, title=url)
 
 
 def use_providers(monkeypatch, order, **providers):
-    """Configure SEARCH_PROVIDERS and replace the provider functions with fakes."""
+    """Sets the provider order and replaces the provider functions with fakes.
+
+    Args:
+        monkeypatch: The pytest fixture that undoes the change after the test.
+        order: The provider names, in the order to try them.
+        **providers: The result or the exception of each fake provider, by name.
+
+    Returns:
+        A list that records the names of the providers called.
+    """
     calls = []
 
     def make_fake(name, result):

@@ -1,10 +1,3 @@
-"""The steps of the agent, and the state they share. agents.py wires them together.
-
-Each step is a plain function. It gets the current state (a dict) and returns
-only the keys it wants to change. LangGraph merges that into the state and runs the next step.
-The prompts are in prompts.py, and the shapes the model answers with are in models.py.
-"""
-
 import logging
 import operator
 from typing import Annotated, TypedDict
@@ -22,61 +15,96 @@ log = logging.getLogger(__name__)
 
 
 class State(TypedDict):
-    """Everything the graph knows during one run."""
-
-    topic: str  # input: what to learn about
-    max_links: int  # input: how many links to return
-    related_topics: list[str]  # written by expand_topics: topics worth learning alongside `topic`
-    queries: list[str]  # written by plan
+    topic: str
+    max_links: int
+    related_topics: list[str]
+    queries: list[str]
     hits: Annotated[list[SearchHit], operator.add]
-    searched: Annotated[list[str], operator.add]  # queries that finished, used for progress updates
-    resources: list[Resource]  # written by rank: the final answer
+    searched: Annotated[list[str], operator.add]
+    resources: list[Resource]
 
 
 def expand_topics(state: State) -> dict:
-    """Ask the model for topics worth learning alongside the one the user asked about."""
+    """Asks the model for topics to learn together with the topic of the user.
+
+    Related topics are optional. When the model call fails, the step logs a warning and the
+    agent searches the topic alone.
+
+    Args:
+        state: The graph state. The step reads `topic`.
+
+    Returns:
+        The update for `related_topics`: unique, non-blank topics that do not repeat the topic.
+    """
     topic = state["topic"]
     k = settings.num_related_topics
     if k <= 0:
         return {"related_topics": []}
     try:
         suggestions = ask(RelatedTopics, RELATED_TOPICS_PROMPT.format(topic=topic, k=k)).topics
-    except Exception as error:  # related topics are extra: search the topic alone instead of failing
+    except Exception as error:
         log.warning("could not get related topics for %r: %s", topic, error)
         return {"related_topics": []}
     related = [t.strip() for t in suggestions]
-    # Drop blanks and anything that repeats the topic itself; dict.fromkeys removes duplicates.
     related = [t for t in dict.fromkeys(related) if t and t.lower() != topic.lower()]
     return {"related_topics": related[:k]}
 
 
 def plan(state: State) -> dict:
-    """Ask the model which web searches to run, and search each related topic too."""
+    """Asks the model which web searches to run.
+
+    The plan always includes the plain topic, in case the model's queries are wrong,
+    and each related topic.
+
+    Args:
+        state: The graph state. The step reads `topic` and `related_topics`.
+
+    Returns:
+        The update for `queries`: unique queries, in order.
+    """
     topic = state["topic"]
     related = state.get("related_topics", [])
     k = settings.num_queries
     queries = [q.strip() for q in ask(SearchPlan, PLAN_PROMPT.format(topic=topic, k=k)).queries]
     queries = [q for q in queries if q][:k]
-    # Always search the plain topic too, in case the model's queries are off.
-    # dict.fromkeys removes duplicates and keeps the order.
     return {"queries": list(dict.fromkeys([topic, *queries, *related]))}
 
 
 def send_to_search(state: State) -> list[Send]:
-    """Start one "search" step per query. LangGraph runs them in parallel."""
-    # Send("search", data) means: run the search step with `data` as its input.
+    """Starts one search step per query. LangGraph runs them in parallel.
+
+    Args:
+        state: The graph state. The step reads `queries`.
+
+    Returns:
+        One `Send` to the search step for each query.
+    """
     return [Send("search", {"query": query}) for query in state["queries"]]
 
 
 def run_search(task: dict) -> dict:
-    """Search the web for one query. `task` is the dict given to Send above."""
+    """Searches the web for one query.
+
+    Args:
+        task: The input from `send_to_search`, with the key `query`.
+
+    Returns:
+        The update for `hits` and `searched`. LangGraph adds them to the values of the other searches.
+    """
     query = task["query"]
     hits = search_web(query, settings.results_per_query)
     return {"hits": hits, "searched": [query]}
 
 
 def rank(state: State) -> dict:
-    """Ask the model to pick the best results, and turn them into Resources."""
+    """Asks the model to pick the best search results.
+
+    Args:
+        state: The graph state. The step reads `topic`, `max_links` and `hits`.
+
+    Returns:
+        The update for `resources`: the picked results, best first. Empty when there are no hits.
+    """
     hits = dedupe(state.get("hits", []))
     if not hits:
         return {"resources": []}
@@ -87,11 +115,15 @@ def rank(state: State) -> dict:
     return {"resources": to_resources(hits, selection, max_links)}
 
 
-# ---- Helpers for rank ----
-
-
 def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
-    """Remove results that point to the same page, keeping the first one."""
+    """Removes results that point to the same page.
+
+    Args:
+        hits: The search results, in order.
+
+    Returns:
+        The results with the first result for each page only.
+    """
     seen = set()
     unique = []
     for hit in hits:
@@ -103,7 +135,14 @@ def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
 
 
 def format_candidates(hits: list[SearchHit]) -> str:
-    """One numbered line per search result, for the ranking prompt."""
+    """Writes the search results as numbered lines for the ranking prompt.
+
+    Args:
+        hits: The search results.
+
+    Returns:
+        One line per result: index, title, URL and the first 200 characters of the snippet.
+    """
     lines = []
     for index, hit in enumerate(hits):
         lines.append(f"{index}. {hit.title} | {hit.url} | {hit.snippet[:200]}")
@@ -111,10 +150,18 @@ def format_candidates(hits: list[SearchHit]) -> str:
 
 
 def to_resources(hits: list[SearchHit], selection: Selection, max_links: int) -> list[Resource]:
-    """Turn the model's picks into Resources.
+    """Turns the model's picks into resources.
 
-    The model refers to results by their index, so it can't invent URLs.
-    Indexes that are out of range or already used are skipped.
+    The model refers to results by their index, so it cannot invent URLs.
+    The function skips indexes that are out of range or already used.
+
+    Args:
+        hits: The search results the model saw.
+        selection: The model's picks.
+        max_links: The maximum number of resources to return.
+
+    Returns:
+        The picked resources, in the model's order.
     """
     resources = []
     used = set()
@@ -128,7 +175,14 @@ def to_resources(hits: list[SearchHit], selection: Selection, max_links: int) ->
 
 
 def normalize_url(url: str) -> str:
-    """Key used to spot duplicates: drop scheme, 'www.', fragment and trailing slash."""
+    """Makes a key that finds duplicate pages.
+
+    Args:
+        url: The URL of a search result.
+
+    Returns:
+        The URL without scheme, "www.", fragment and trailing slash, with a lowercase host.
+    """
     parts = urlsplit(url.strip())
     host = parts.netloc.lower().removeprefix("www.")
     return urlunsplit(("", host, parts.path.rstrip("/"), parts.query, ""))

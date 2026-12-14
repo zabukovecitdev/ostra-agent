@@ -1,5 +1,3 @@
-"""Command line entry point: `research-agent "rust async"`."""
-
 import argparse
 import json
 import logging
@@ -14,6 +12,14 @@ from research_agent.tracing import flush
 
 
 def main() -> int:
+    """Runs the research agent from the command line and prints the links.
+
+    Logs go to stderr, so the JSON output on stdout stays valid. The agent's own progress
+    shows by default. The `-v` flag also shows the logs of the libraries.
+
+    Returns:
+        The exit code: 0 when the agent finds links or `--json` is set, 1 when it finds none.
+    """
     parser = argparse.ArgumentParser(description="Find good articles and docs for learning a topic.")
     parser.add_argument("topic", help="What you want to learn about")
     parser.add_argument("--model", help="Ollama model name (default: $OLLAMA_MODEL)")
@@ -25,8 +31,6 @@ def main() -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
-    # Logs go to stderr, so --json output on stdout stays clean. The agent's own progress
-    # shows by default; -v also shows what the libraries (HTTP clients and so on) log.
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
         format="%(message)s",
@@ -39,7 +43,7 @@ def main() -> int:
         settings.ollama_base_url = args.base_url
 
     resources = research(args.topic, args.max_links)
-    flush()  # send the Langfuse trace before the program ends (does nothing without Langfuse)
+    flush()
 
     if args.json:
         json.dump([resource.model_dump() for resource in resources], sys.stdout, indent=2)

@@ -8,7 +8,7 @@ def test_tracing_is_off_without_keys(monkeypatch):
 
     assert tracing.tracing_enabled() is False
     assert tracing.run_config() == {}
-    tracing.flush()  # does nothing, and must not fail
+    tracing.flush()
 
 
 def test_tracing_needs_both_keys(monkeypatch):

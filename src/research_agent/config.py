@@ -1,7 +1,15 @@
 import sys
 from typing import Annotated, Literal
 
-from pydantic import Field, HttpUrl, NonNegativeInt, PositiveFloat, PositiveInt, ValidationError, field_validator
+from pydantic import (
+    Field,
+    HttpUrl,
+    NonNegativeInt,
+    PositiveFloat,
+    PositiveInt,
+    ValidationError,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 SearchProvider = Literal["searxng", "duckduckgo"]
@@ -24,12 +32,28 @@ class Settings(BaseSettings):
     @field_validator("search_providers", mode="before")
     @classmethod
     def split_comma_list(cls, value: object) -> object:
+        """Turns a comma-separated string into a list of lowercase names.
+
+        Args:
+            value: The raw value, for example "searxng, DuckDuckGo".
+
+        Returns:
+            The list of names without blanks, or the value unchanged when it is not a string.
+        """
         if isinstance(value, str):
             return [name.strip().lower() for name in value.split(",") if name.strip()]
         return value
 
 
 def load_settings() -> Settings:
+    """Reads the settings from the environment and from `.env`.
+
+    Returns:
+        The validated settings.
+
+    Raises:
+        SystemExit: When a value is missing or invalid. The message lists each problem.
+    """
     try:
         return Settings()
     except ValidationError as error:
@@ -37,6 +61,14 @@ def load_settings() -> Settings:
 
 
 def format_errors(error: ValidationError) -> str:
+    """Writes one line per problem, named by its environment variable, with its description.
+
+    Args:
+        error: The validation error from `Settings`.
+
+    Returns:
+        The message to show on start.
+    """
     descriptions = {str(field.validation_alias or name).upper(): field.description for name, field in Settings.model_fields.items()}
     lines = ["Invalid configuration (set these in the environment or in .env):"]
     for problem in error.errors():

@@ -21,7 +21,11 @@ def parse_sse(body):
 
 @pytest.fixture
 def fake_agent(monkeypatch):
-    """Replace the model and the search so the API runs without Ollama or the network."""
+    """Replaces the model and the web search, so the API runs without Ollama or the network.
+
+    Args:
+        monkeypatch: The pytest fixture that undoes the change after the test.
+    """
 
     def fake_search_web(query, max_results):
         return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
@@ -60,7 +64,7 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent):
     assert sorted(data["query"] for data in searches) == ["a tutorial", "b docs", "rust", "tokio"]
     assert [data["done"] for data in searches] == [1, 2, 3, 4]
     assert all(data["total"] == 4 for data in searches)
-    assert len(events[-2][1]["resources"]) == 2  # max_links from the query string
+    assert len(events[-2][1]["resources"]) == 2
 
 
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
@@ -72,7 +76,6 @@ def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
         events = parse_sse(response.read().decode())
 
-    # A failed related-topics call is skipped; the run fails at plan.
     assert [event for event, _ in events] == ["status", "topics", "status", "error", "done"]
     assert events[1][1] == {"related": []}
     assert "ollama unreachable" in events[3][1]["message"]

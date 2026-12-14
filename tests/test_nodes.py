@@ -1,5 +1,3 @@
-"""Step tests. The model is replaced with the `fake_model` fixture from conftest.py."""
-
 from research_agent.config import settings
 from research_agent.models import RelatedTopics, SearchPlan, Selection
 from research_agent.nodes import (

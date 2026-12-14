@@ -5,7 +5,12 @@ from research_agent.config import Settings, load_settings
 
 @pytest.fixture(autouse=True)
 def no_env_file(monkeypatch, tmp_path):
-    """Run each test in an empty folder, so a local .env file can't change the result."""
+    """Runs each test in an empty folder, so a local `.env` file cannot change the result.
+
+    Args:
+        monkeypatch: The pytest fixture that undoes the change after the test.
+        tmp_path: The empty folder for the test.
+    """
     monkeypatch.chdir(tmp_path)
 
 

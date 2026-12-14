@@ -1,6 +1,3 @@
-"""Research agent tests. The model and the web search are replaced with fakes using pytest's
-`monkeypatch`, so these tests need neither Ollama nor the network."""
-
 from research_agent import agents, nodes
 from research_agent.config import settings
 from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
@@ -12,7 +9,18 @@ def hit(url, title="t"):
 
 
 def fake_agent(monkeypatch, queries, results, picks, related=()):
-    """Replace the model and the search. Returns a dict that records what was called."""
+    """Replaces the model and the web search with fakes.
+
+    Args:
+        monkeypatch: The pytest fixture that undoes the change after the test.
+        queries: The queries the fake plan returns.
+        results: The search results for each query.
+        picks: The picks the fake ranking returns.
+        related: The related topics the fake model suggests.
+
+    Returns:
+        A dict that records the searched queries and the hits sent to ranking.
+    """
     calls = {"searched": [], "ranked_hits": None}
 
     def fake_ask(schema, prompt):
@@ -49,7 +57,7 @@ def test_searches_topic_and_planned_queries_and_maps_picks(monkeypatch):
     resources = agents.research("langgraph", max_links=10)
 
     assert sorted(calls["searched"]) == ["langgraph", "langgraph tutorial"]
-    assert len(calls["ranked_hits"]) == 2  # duplicate removed before ranking
+    assert len(calls["ranked_hits"]) == 2
     assert [(r.title, r.kind) for r in resources] == [
         ("Tutorial", "tutorial"),
         ("LangGraph docs", "documentation"),
@@ -95,7 +103,6 @@ def test_searches_related_topics_too(monkeypatch):
 
     agents.research("Docker", max_links=10)
 
-    # Blanks, repeats and the topic itself are dropped from the related topics.
     assert sorted(calls["searched"]) == ["Docker", "Kubernetes", "docker tutorial"]
 
 
