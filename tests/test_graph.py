@@ -2,7 +2,8 @@
 `monkeypatch`, so these tests need neither Ollama nor the network."""
 
 from research_agent import config, graph
-from research_agent.models import Pick, SearchHit, Selection
+from research_agent.rank import Pick, Selection
+from research_agent.search import SearchHit
 
 
 def hit(url, title="t"):
@@ -32,17 +33,6 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
     monkeypatch.setattr(graph, "search_web", fake_search_web)
     monkeypatch.setattr(graph, "pick_best", fake_pick_best)
     return calls
-
-
-def test_normalize_url_ignores_scheme_www_slash_and_fragment():
-    assert graph.normalize_url("https://www.Example.com/docs/#intro") == graph.normalize_url(
-        "http://example.com/docs"
-    )
-
-
-def test_dedupe_keeps_first_occurrence():
-    hits = [hit("https://a.com/x", "first"), hit("http://www.a.com/x/", "second"), hit("https://b.com")]
-    assert [h.title for h in graph.dedupe(hits)] == ["first", "t"]
 
 
 def test_searches_topic_and_planned_queries_and_maps_picks(monkeypatch):

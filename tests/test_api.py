@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 
 from research_agent import graph
 from research_agent.api import app
-from research_agent.models import Pick, SearchHit, Selection
+from research_agent.rank import Pick, Selection
+from research_agent.search import SearchHit
 
 client = TestClient(app)
 

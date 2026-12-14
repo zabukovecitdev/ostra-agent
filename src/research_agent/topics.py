@@ -1,27 +1,22 @@
-"""The text we send to the Ollama model. Edit these to change how the agent plans and ranks.
+"""Topics step: ask the model for topics worth learning alongside the one the user asked about."""
 
-Words in {curly braces} are filled in by llm.py with str.format().
-"""
+from pydantic import BaseModel, Field
 
-PLAN_PROMPT = """You help someone learn about a topic by finding the best material on the web.
-Topic: {topic}
-
-Write {k} distinct web search queries that together will surface:
-official documentation, high quality tutorials or guides, in-depth articles,
-and well regarded courses or talks. Keep each query short, like a person would type it."""
-
-RANK_PROMPT = """You are choosing the best learning resources about: {topic}
-
-Candidates (index. title | url | snippet):
-{candidates}
-
-Pick up to {k} candidates that are most useful for learning this topic.
-Prefer official docs, reputable authors and in-depth guides.
-Skip spam, SEO listicles, paywalled pages, login pages, and near duplicates.
-Order them best first, and refer to each one only by its index."""
+from research_agent.llm import ask
 
 
-RELATED_TOPICS = """You are a learning advisor. The learner's topic: {topic}
+class RelatedTopics(BaseModel):
+    """LLM output: topics related to the one the user asked about."""
+
+    topics: list[str] = Field(description="Short, specific, searchable topic names.")
+
+
+def pick_related_topics(topic: str, k: int) -> list[str]:
+    """Ask the model for `k` topics worth learning alongside `topic`."""
+    return ask(RelatedTopics, RELATED_TOPICS_PROMPT.format(topic=topic, k=k)).topics
+
+
+RELATED_TOPICS_PROMPT = """You are a learning advisor. The learner's topic: {topic}
 
 Your job is to suggest related topics that broaden their understanding — things
 they may not know they should learn.

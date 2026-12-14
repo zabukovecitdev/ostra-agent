@@ -5,6 +5,9 @@ import json
 import logging
 import sys
 
+from rich.console import Console
+from rich.logging import RichHandler
+
 from research_agent import config
 from research_agent.graph import research
 from research_agent.tracing import flush
@@ -22,7 +25,14 @@ def main() -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
+    # Logs go to stderr, so --json output on stdout stays clean. The agent's own progress
+    # shows by default; -v also shows what the libraries (HTTP clients and so on) log.
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(message)s",
+        handlers=[RichHandler(console=Console(stderr=True), rich_tracebacks=True)],
+    )
+    logging.getLogger("research_agent").setLevel(logging.INFO)
     if args.model:
         config.OLLAMA_MODEL = args.model
     if args.base_url:

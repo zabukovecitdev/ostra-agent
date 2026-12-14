@@ -10,14 +10,31 @@ the first non-empty result. To add a backend, write one more function and add it
 """
 
 import logging
+import threading
+import time
 
 import httpx
 from ddgs import DDGS
+from pydantic import BaseModel
 
 from research_agent import config
-from research_agent.models import SearchHit
 
 log = logging.getLogger(__name__)
+
+# The graph runs the searches in parallel. A burst of requests makes the engines behind `ddgs`
+# answer 429/403, so DuckDuckGo searches run one at a time and are retried after a short pause.
+DUCKDUCKGO_RETRIES = 2
+DUCKDUCKGO_RETRY_DELAY_SECONDS = 2.0
+_duckduckgo_lock = threading.Lock()
+
+
+class SearchHit(BaseModel):
+    """One raw web search result."""
+
+    url: str
+    title: str
+    snippet: str = ""
+    query: str = ""
 
 
 def search_searxng(query: str, max_results: int) -> list[SearchHit]:
@@ -48,7 +65,17 @@ def search_searxng(query: str, max_results: int) -> list[SearchHit]:
 
 def search_duckduckgo(query: str, max_results: int) -> list[SearchHit]:
     """Search with the `ddgs` library. Raises an error if the search is blocked or fails."""
-    rows = DDGS(timeout=int(config.SEARCH_TIMEOUT)).text(query, max_results=max_results)
+    with _duckduckgo_lock:
+        for attempt in range(DUCKDUCKGO_RETRIES + 1):
+            if attempt:
+                time.sleep(DUCKDUCKGO_RETRY_DELAY_SECONDS * attempt)
+            try:
+                rows = DDGS(timeout=int(config.SEARCH_TIMEOUT)).text(query, max_results=max_results)
+                break
+            except Exception as error:
+                if attempt == DUCKDUCKGO_RETRIES:
+                    raise
+                log.info("duckduckgo failed for %r, retrying: %s", query, error)
 
     hits = []
     for row in rows:

@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 from research_agent import config, search
-from research_agent.models import SearchHit
+from research_agent.search import SearchHit
 
 # ---- SearXNG ----
 
@@ -163,3 +163,20 @@ def test_rejects_unknown_provider_names(monkeypatch):
     use_providers(monkeypatch, ["bing"], duckduckgo=[])
     with pytest.raises(ValueError, match="bing"):
         search.search_web("q", 5)
+
+
+def test_duckduckgo_retries_a_failed_search(monkeypatch):
+    attempts = []
+
+    class FlakyDDGS(FakeDDGS):
+        def text(self, query, max_results):
+            attempts.append(query)
+            if len(attempts) == 1:
+                raise RuntimeError("202 Ratelimit")
+            return [{"href": "https://a.com", "title": "A"}]
+
+    monkeypatch.setattr(search, "DDGS", FlakyDDGS)
+    monkeypatch.setattr(search, "DUCKDUCKGO_RETRY_DELAY_SECONDS", 0)
+
+    assert [h.url for h in search.search_duckduckgo("q", 5)] == ["https://a.com"]
+    assert attempts == ["q", "q"]

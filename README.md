@@ -24,17 +24,18 @@ so reading them in this order works:
 | File | What it holds |
 | --- | --- |
 | `config.py` | Settings as plain constants, read from environment variables |
-| `models.py` | The data shapes (pydantic): `SearchHit`, `Resource`, and what the model must answer |
-| `search.py` | `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
-| `prompts.py` | The text sent to the model for planning and ranking |
-| `llm.py` | `plan_queries()` and `pick_best()`, which send those prompts to Ollama |
+| `llm.py` | The Ollama chat model, and `ask()`: send a prompt, get an answer in a pydantic shape, retry invalid output |
+| `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
+| `topics.py` | Topics step: the related-topics prompt and `pick_related_topics()` |
+| `plan.py` | Plan step: the planning prompt and `plan_queries()` |
+| `rank.py` | Rank step: `Resource`, the ranking prompt, `pick_best()`, `dedupe()` and `to_resources()` |
 | `tracing.py` | Optional Langfuse tracing: `run_config()` for a graph run, `flush()` |
-| `graph.py` | The LangGraph steps `plan`, `run_search`, `rank`, the compiled `graph`, and `research()` |
+| `graph.py` | Wires the steps into a LangGraph graph: `expand_topics`, `plan`, `run_search`, `rank`, the compiled `graph`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `research-agent` command |
 
 One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `graph.stream()`), the graph
-runs `plan`, then one `run_search` per query in parallel, then `rank`, and returns a list of `Resource`.
+runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, and returns a list of `Resource`.
 
 ## Setup
 

@@ -1,6 +1,9 @@
 """The agent itself, as a LangGraph graph:
 
-    START -> plan -> search (one per query, in parallel) -> rank -> END
+    START -> expand_topics -> plan -> search (one per query, in parallel) -> rank -> END
+
+Each step's model, prompt and model call live in their own module (topics, plan, search, rank);
+this file only says what each step reads and writes, and wires them together.
 
 Each step is a plain function. It gets the current state (a dict) and returns
 only the keys it wants to change. LangGraph merges that into the state and runs the next step.
@@ -9,15 +12,15 @@ only the keys it wants to change. LangGraph merges that into the state and runs 
 import logging
 import operator
 from typing import Annotated, TypedDict
-from urllib.parse import urlsplit, urlunsplit
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 from research_agent import config
-from research_agent.llm import pick_best, pick_related_topics, plan_queries
-from research_agent.models import Resource, SearchHit
-from research_agent.search import search_web
+from research_agent.plan import plan_queries
+from research_agent.rank import Resource, dedupe, pick_best, to_resources
+from research_agent.search import SearchHit, search_web
+from research_agent.topics import pick_related_topics
 from research_agent.tracing import run_config
 
 log = logging.getLogger(__name__)
@@ -35,26 +38,7 @@ class State(TypedDict):
     resources: list[Resource]  # written by rank: the final answer
 
 
-# ---- Helpers ----
-
-
-def normalize_url(url: str) -> str:
-    """Key used to spot duplicates: drop scheme, 'www.', fragment and trailing slash."""
-    parts = urlsplit(url.strip())
-    host = parts.netloc.lower().removeprefix("www.")
-    return urlunsplit(("", host, parts.path.rstrip("/"), parts.query, ""))
-
-
-def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
-    """Remove results that point to the same page, keeping the first one."""
-    seen = set()
-    unique = []
-    for hit in hits:
-        key = normalize_url(hit.url)
-        if key not in seen:
-            seen.add(key)
-            unique.append(hit)
-    return unique
+# ---- The steps. Each one calls into its own module: topics, plan, search, rank ----
 
 
 def expand_topics(state: State) -> dict:
@@ -105,18 +89,7 @@ def rank(state: State) -> dict:
 
     max_links = state["max_links"]
     selection = pick_best(state["topic"], hits, max_links)
-
-    resources = []
-    used = set()
-    for pick in selection.picks:
-        # The model refers to results by their index, so it can't invent URLs.
-        # Skip indexes that are out of range or already used.
-        if pick.index in used or not 0 <= pick.index < len(hits):
-            continue
-        used.add(pick.index)
-        hit = hits[pick.index]
-        resources.append(Resource(url=hit.url, title=hit.title, kind=pick.kind, reason=pick.reason))
-    return {"resources": resources[:max_links]}
+    return {"resources": to_resources(hits, selection, max_links)}
 
 
 # ---- Wire the steps together ----
