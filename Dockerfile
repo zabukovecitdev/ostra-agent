@@ -35,7 +35,6 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp \
-    OLLAMA_BASE_URL=https://ollama.example.com \
     OLLAMA_MODEL=qwen3.5:9b
 
 EXPOSE 8000

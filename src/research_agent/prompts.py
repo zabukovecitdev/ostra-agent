@@ -1,9 +1,3 @@
-"""The text we send to the model. Edit these to change how the agent picks topics, plans and ranks.
-
-Words in {curly braces} are filled in with str.format() by the steps in nodes.py.
-Double braces {{ }} stay as literal braces.
-"""
-
 RELATED_TOPICS_PROMPT = """You are a learning advisor. The learner's topic: {topic}
 
 Your job is to suggest related topics that broaden their understanding — things

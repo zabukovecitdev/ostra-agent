@@ -1,21 +1,3 @@
-"""HTTP API that streams the agent's progress as Server-Sent Events (SSE).
-
-    GET /research/stream?topic=rust+async&max_links=5
-    GET /healthz
-
-Run with `research-agent-api` (or `uvicorn research_agent.api:app`).
-
-Events, in the order they arrive:
-
-- status  {"stage": "exploring" | "planning" | "searching" | "ranking"}
-- topics  {"related": [...]}  (topics the model suggests alongside the one asked for; may be empty)
-- plan    {"queries": [...]}
-- search  {"query": str, "hits": int, "done": int, "total": int}  (one per query, as each finishes)
-- result  {"resources": [Resource, ...]}
-- error   {"message": str}  (only if something failed)
-- done    {}  (always last)
-"""
-
 import argparse
 import json
 import logging
@@ -25,29 +7,75 @@ import uvicorn
 from fastapi import FastAPI, Query
 from fastapi.responses import StreamingResponse
 
-from research_agent import config
 from research_agent.agents import new_run_config, research_graph
+from research_agent.config import settings
 
 log = logging.getLogger(__name__)
 
 app = FastAPI(title="research-agent", version="0.1.0")
 
 
-def sse(event: str, data: dict) -> str:
-    """Format one Server-Sent Event: an `event:` line, a `data:` line and a blank line."""
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+@app.get("/research/stream")
+def research_stream(
+    topic: str = Query(min_length=1, max_length=300, description="What to learn about"),
+    max_links: int = Query(settings.max_links, ge=1, le=50, description="How many links to return"),
+) -> StreamingResponse:
+    """Streams the progress of one research run as Server-Sent Events.
+
+    The events arrive in this order: status, topics, status, plan, status, one search event
+    per query, status, result, done. An error event replaces the rest when a step fails.
+    The done event is always last. The response headers stop proxies from holding the events back.
+
+    Args:
+        topic: What the user wants to learn about.
+        max_links: The maximum number of links to return.
+
+    Returns:
+        A response that sends the events as the run progresses.
+    """
+    return StreamingResponse(
+        research_events(topic.strip(), max_links),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/healthz")
+def healthz() -> dict:
+    """Tells a health check that the API runs.
+
+    Returns:
+        A fixed status object.
+    """
+    return {"status": "ok"}
+
+
+def main() -> None:
+    """Starts the HTTP API with uvicorn, on the host and port from the command line."""
+    parser = argparse.ArgumentParser(description="Serve the research agent over HTTP (SSE).")
+    parser.add_argument("--host", default=os.getenv("API_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("API_PORT", "8000")))
+    args = parser.parse_args()
+    uvicorn.run(app, host=args.host, port=args.port, proxy_headers=False)
 
 
 def research_events(topic: str, max_links: int):
-    """Run the agent and yield one SSE message for each step, as soon as it finishes.
+    """Runs the agent and yields one event as soon as each step finishes.
 
-    This is a generator: every `yield` sends one message to the browser right away.
+    When a step fails, the generator sends an error event, so the browser gets a message
+    and the stream does not stop without one.
+
+    Args:
+        topic: What the user wants to learn about.
+        max_links: The maximum number of links to return.
+
+    Yields:
+        Formatted Server-Sent Event messages.
     """
     yield sse("status", {"stage": "exploring"})
-    total = 0  # how many searches will run
-    done = 0  # how many have finished
+    total = 0
+    done = 0
     try:
-        # stream_mode="updates" gives us {step_name: what_the_step_returned} after every step.
         state = {"topic": topic, "max_links": max_links}
         for update in research_graph.stream(state, config=new_run_config(), stream_mode="updates"):
             for step, output in update.items():
@@ -69,36 +97,23 @@ def research_events(topic: str, max_links: int):
                 elif step == "rank":
                     resources = [resource.model_dump() for resource in output["resources"]]
                     yield sse("result", {"resources": resources})
-    except Exception as error:  # tell the browser what went wrong instead of cutting the stream
+    except Exception as error:
         log.exception("research failed for %r", topic)
         yield sse("error", {"message": f"{type(error).__name__}: {error}"})
     yield sse("done", {})
 
 
-@app.get("/healthz")
-def healthz() -> dict:
-    return {"status": "ok"}
+def sse(event: str, data: dict) -> str:
+    """Formats one Server-Sent Event.
 
+    Args:
+        event: The event name.
+        data: The event payload, sent as JSON.
 
-@app.get("/research/stream")
-def research_stream(
-    topic: str = Query(min_length=1, max_length=300, description="What to learn about"),
-    max_links: int = Query(config.MAX_LINKS, ge=1, le=50, description="How many links to return"),
-) -> StreamingResponse:
-    return StreamingResponse(
-        research_events(topic.strip(), max_links),
-        media_type="text/event-stream",
-        # Stop proxies (nginx etc.) from holding the events back.
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Serve the research agent over HTTP (SSE).")
-    parser.add_argument("--host", default=os.getenv("API_HOST", "127.0.0.1"))
-    parser.add_argument("--port", type=int, default=int(os.getenv("API_PORT", "8000")))
-    args = parser.parse_args()
-    uvicorn.run(app, host=args.host, port=args.port, proxy_headers=False)
+    Returns:
+        An `event:` line, a `data:` line and a blank line.
+    """
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 if __name__ == "__main__":

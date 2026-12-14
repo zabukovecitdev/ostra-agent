@@ -1,11 +1,12 @@
 from langchain_core.runnables import RunnableLambda
 
-from research_agent import config, llm
+from research_agent import llm
+from research_agent.config import settings
 from research_agent.models import SearchPlan
 
 
 def test_get_model_uses_config(monkeypatch):
-    monkeypatch.setattr(config, "OLLAMA_MODEL", "llama3.1:8b")
+    monkeypatch.setattr(settings, "ollama_model", "llama3.1:8b")
     assert llm.get_model().model == "llama3.1:8b"
 
 

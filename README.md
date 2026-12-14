@@ -23,7 +23,7 @@ so reading them in this order works:
 
 | File | What it holds |
 | --- | --- |
-| `config.py` | Settings as plain constants, read from environment variables |
+| `config.py` | Validated settings (`pydantic-settings`), read from environment variables and `.env` |
 | `llm.py` | The Ollama chat model, and `ask()`: send a prompt, get an answer in a pydantic shape, retry invalid output |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `prompts.py` | The prompt texts: `RELATED_TOPICS_PROMPT`, `PLAN_PROMPT`, `RANK_PROMPT` |
@@ -46,6 +46,7 @@ uv sync
 ## Usage
 
 ```bash
+export OLLAMA_BASE_URL=http://localhost:11434   # required, or set it in .env
 export OLLAMA_MODEL=qwen3.5:9b          # any model on your server that supports structured output
 uv run research-agent "rust async programming"
 uv run research-agent "kubernetes operators" -n 5 --json
@@ -142,9 +143,12 @@ Wikidata and OpenStreetMap engines stay off without one.
 
 ## Configuration
 
+Settings come from environment variables, then from `.env` in the working directory. They are checked on start:
+a missing or invalid value stops the program with one line per problem.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `OLLAMA_BASE_URL` | `https://ollama.example.com` | Ollama server |
+| `OLLAMA_BASE_URL` | required | Ollama server |
 | `OLLAMA_MODEL` | `qwen3.5:9b` | Model name |
 | `LL_NUM_QUERIES` | `4` | Search queries the model writes |
 | `LL_NUM_RELATED_TOPICS` | `3` | Related topics the model suggests; each is searched too (`0` turns this off) |
@@ -240,7 +244,7 @@ docker build -t research-agent .
 docker run --rm \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
   --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
-  -e OLLAMA_BASE_URL=https://ollama.example.com -e OLLAMA_MODEL=qwen3.5:9b \
+  -e OLLAMA_BASE_URL=http://ollama.example:11434 -e OLLAMA_MODEL=qwen3.5:9b \
   research-agent "rust async programming"
 ```
 
