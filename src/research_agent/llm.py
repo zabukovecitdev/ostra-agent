@@ -1,4 +1,4 @@
-"""The Ollama chat model, shared by the steps that ask it something (topics, plan, rank)."""
+"""The Ollama chat model, shared by the steps in nodes.py that ask it something."""
 
 from langchain_core.exceptions import OutputParserException
 from langchain_ollama import ChatOllama

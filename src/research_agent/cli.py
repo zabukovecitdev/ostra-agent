@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 
 from research_agent import config
-from research_agent.graph import research
+from research_agent.agents import research
 from research_agent.tracing import flush
 
 

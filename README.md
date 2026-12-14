@@ -26,15 +26,15 @@ so reading them in this order works:
 | `config.py` | Settings as plain constants, read from environment variables |
 | `llm.py` | The Ollama chat model, and `ask()`: send a prompt, get an answer in a pydantic shape, retry invalid output |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
-| `topics.py` | Topics step: the related-topics prompt and `pick_related_topics()` |
-| `plan.py` | Plan step: the planning prompt and `plan_queries()` |
-| `rank.py` | Rank step: `Resource`, the ranking prompt, `pick_best()`, `dedupe()` and `to_resources()` |
+| `prompts.py` | The prompt texts: `RELATED_TOPICS_PROMPT`, `PLAN_PROMPT`, `RANK_PROMPT` |
+| `models.py` | The pydantic shapes: `Resource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
 | `tracing.py` | Optional Langfuse tracing: `run_config()` for a graph run, `flush()` |
-| `graph.py` | Wires the steps into a LangGraph graph: `expand_topics`, `plan`, `run_search`, `rank`, the compiled `graph`, and `research()` |
+| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, and the rank helpers `dedupe()` and `to_resources()` |
+| `agents.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `research-agent` command |
 
-One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `graph.stream()`), the graph
+One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
 runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, and returns a list of `Resource`.
 
 ## Setup
@@ -54,7 +54,7 @@ uv run research-agent "kubernetes operators" -n 5 --json
 From Python:
 
 ```python
-from research_agent.graph import research
+from research_agent.agents import research
 
 for r in research("vector databases"):
     print(r.kind, r.url, r.reason)
@@ -167,8 +167,8 @@ All of these can go in `.env`; [`.env.example`](.env.example) lists them.
 without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` the agent runs exactly as before and sends nothing.
 
 How it works in the code: `tracing.run_config()` returns `{"callbacks": [CallbackHandler()]}` from
-the `langfuse` package (or `{}` without keys). `research()` and the API pass it to `graph.invoke()` /
-`graph.stream()` as `config=`, and LangGraph hands the handler to every step and model call in that run.
+the `langfuse` package (or `{}` without keys). `research()` and the API pass it to `research_graph.invoke()` /
+`research_graph.stream()` as `config=`, and LangGraph hands the handler to every step and model call in that run.
 The CLI calls `tracing.flush()` before it exits so the last trace is not lost.
 
 ### Self-hosted, with Docker

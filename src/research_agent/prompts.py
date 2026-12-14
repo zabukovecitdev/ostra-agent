@@ -1,20 +1,8 @@
-"""Topics step: ask the model for topics worth learning alongside the one the user asked about."""
+"""The text we send to the model. Edit these to change how the agent picks topics, plans and ranks.
 
-from pydantic import BaseModel, Field
-
-from research_agent.llm import ask
-
-
-class RelatedTopics(BaseModel):
-    """LLM output: topics related to the one the user asked about."""
-
-    topics: list[str] = Field(description="Short, specific, searchable topic names.")
-
-
-def pick_related_topics(topic: str, k: int) -> list[str]:
-    """Ask the model for `k` topics worth learning alongside `topic`."""
-    return ask(RelatedTopics, RELATED_TOPICS_PROMPT.format(topic=topic, k=k)).topics
-
+Words in {curly braces} are filled in with str.format() by the steps in nodes.py.
+Double braces {{ }} stay as literal braces.
+"""
 
 RELATED_TOPICS_PROMPT = """You are a learning advisor. The learner's topic: {topic}
 
@@ -48,3 +36,20 @@ Bad topics for "Docker", because they are Docker itself reworded:
 
 Bad topics for "python decorators", because they are python decorators itself reworded:
 "Decorators in Python", "Python decorator functions", "Python decorators explained"."""
+
+PLAN_PROMPT = """You help someone learn about a topic by finding the best material on the web.
+Topic: {topic}
+
+Write {k} distinct web search queries that together will surface:
+official documentation, high quality tutorials or guides, in-depth articles,
+and well regarded courses or talks. Keep each query short, like a person would type it."""
+
+RANK_PROMPT = """You are choosing the best learning resources about: {topic}
+
+Candidates (index. title | url | snippet):
+{candidates}
+
+Pick up to {k} candidates that are most useful for learning this topic.
+Prefer official docs, reputable authors and in-depth guides.
+Skip spam, SEO listicles, paywalled pages, login pages, and near duplicates.
+Order them best first, and refer to each one only by its index."""
