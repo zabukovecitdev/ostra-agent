@@ -3,8 +3,6 @@
 # Web:  docker compose up -d web   (http://localhost:8080, starts the API and SearXNG too)
 # First: echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
 #       curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
-# Models come only through your Langfuse AI Gateway; tracing goes to your Langfuse (optional).
-# Both are set in .env, see .env.example.
 
 # Hardening shared by every service: read-only root filesystem, non-root user,
 # no way to gain privileges.
@@ -20,14 +18,12 @@ x-hardening: &hardening
   mem_limit: 512m
 
 x-agent-env: &agent-env
-  # The Langfuse AI Gateway is the only way to a model. No fallback to Ollama.
-  GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:?set GATEWAY_BASE_URL in .env, e.g. https://ai-gateway.example.com/openai/v1}
-  GATEWAY_API_KEY: ${GATEWAY_API_KEY:?set GATEWAY_API_KEY in .env (a gateway key from Langfuse)}
+  GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:?set GATEWAY_BASE_URL in .env}
+  GATEWAY_API_KEY: ${GATEWAY_API_KEY:?set GATEWAY_API_KEY in .env}
   GATEWAY_MODEL: ${GATEWAY_MODEL:-ollama:qwen3.5:9b}
   # SearXNG first; DuckDuckGo (ddgs) only when SearXNG errors or finds nothing.
   SEARCH_PROVIDERS: ${SEARCH_PROVIDERS:-searxng,duckduckgo}
   SEARXNG_URL: http://searxng:8080
-  # Langfuse tracing: on only when the URL and both keys are set.
   LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
   LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
