@@ -21,7 +21,7 @@ def test_expand_topics_asks_for_related_topics(fake_model, monkeypatch):
 
     assert expand_topics({"topic": "Docker"}) == {"related_topics": ["Kubernetes", "cgroups"]}
     assert model.schema is RelatedTopics
-    assert "Docker" in model.prompt and "exactly 2 topics" in model.prompt
+    assert model.prompt == "related-topics\ntopic: Docker\nk: 2"
 
 
 def test_plan_asks_for_a_search_plan(fake_model):
@@ -29,7 +29,7 @@ def test_plan_asks_for_a_search_plan(fake_model):
 
     assert plan({"topic": "rust"})["queries"] == ["rust", "a", "b"]
     assert model.schema is SearchPlan
-    assert "rust" in model.prompt
+    assert model.prompt.startswith("plan-queries\ntopic: rust\n")
 
 
 def test_rank_puts_candidates_in_the_prompt(fake_model):
@@ -39,7 +39,9 @@ def test_rank_puts_candidates_in_the_prompt(fake_model):
     rank({"topic": "x", "max_links": 5, "hits": hits})
 
     assert model.schema is Selection
+    assert model.prompt.startswith("rank-results\ntopic: x\n")
     assert "0. X docs | https://x.dev | about x" in model.prompt
+    assert model.prompt.endswith("k: 5")
 
 
 def test_format_candidates_truncates_snippets():

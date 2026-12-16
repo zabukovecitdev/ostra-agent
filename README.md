@@ -24,11 +24,11 @@ so reading them in this order works:
 | File | What it holds |
 | --- | --- |
 | `config.py` | Validated settings (`pydantic-settings`), read from environment variables and `.env` |
-| `llm.py` | The chat model behind the AI gateway, `ask()`: send a prompt, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
+| `tracing.py` | Langfuse: `start_langfuse()` makes the client, `run_config()` traces a graph run, `flush()` |
+| `prompts.py` | The names of the prompts in Langfuse, and `load_prompt()` which fetches one |
+| `llm.py` | The chat model behind the AI gateway, `ask()`: fill a Langfuse prompt, send it, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
-| `prompts.py` | The prompt texts: `RELATED_TOPICS_PROMPT`, `PLAN_PROMPT`, `RANK_PROMPT` |
 | `models.py` | The pydantic shapes: `Resource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `tracing.py` | Optional Langfuse tracing: `run_config()` for a graph run, `start_langfuse()`, `flush()` |
 | `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, and the rank helpers `dedupe()` and `to_resources()` |
 | `agents.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
@@ -46,7 +46,8 @@ uv sync
 ## Usage
 
 ```bash
-cp .env.example .env                    # then set GATEWAY_BASE_URL and GATEWAY_API_KEY in it
+cp .env.example .env                    # then set the GATEWAY_* and LANGFUSE_* values in it
+uv run python scripts/upload_prompts.py # once: puts the prompts into Langfuse
 uv run research-agent "rust async programming"
 uv run research-agent "kubernetes operators" -n 5 --json
 ```
@@ -160,8 +161,8 @@ a missing or invalid value stops the program with one line per problem.
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |
 | `SEARXNG_SECRET` | required by compose | SearXNG `server.secret_key` |
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `research-agent-api` listens |
-| `LANGFUSE_BASE_URL` | unset | Your Langfuse server, where traces are sent |
-| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | unset | Langfuse project keys; tracing is on only when these and the URL are set |
+| `LANGFUSE_BASE_URL` | required | Your Langfuse server: prompts come from it, traces go to it |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
 
 All of these can go in `.env`; [`.env.example`](.env.example) lists them.
 
@@ -197,12 +198,9 @@ When the gateway fails:
   shown by the CLI and as the error event of the web API.
 - A model answer that cannot be parsed is not a gateway failure: `ask()` retries it as before.
 
-## Tracing with Langfuse
+## Langfuse: prompts and tracing
 
-[Langfuse](https://langfuse.com) records every run of the agent as a trace: the `plan`, `search` and
-`rank` steps, and each model call with its prompt, answer, token counts and timing. It is optional:
-without `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` the agent sends nothing.
-
+The agent needs your [Langfuse](https://langfuse.com). Its prompts live there, and every run is traced there.
 Create a project in your Langfuse, copy its keys from the project settings, and set in `.env`:
 
 ```bash
@@ -211,8 +209,41 @@ LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
 ```
 
-How it works in the code: `tracing.run_config()` creates the Langfuse client from these settings and returns
-`{"callbacks": [CallbackHandler()]}` (or `{}` without them). `research()` and the API pass it to
+### Prompts
+
+The agent uses three text prompts, each in the version labelled `production`:
+
+| Name | Used by | Variables |
+| --- | --- | --- |
+| `related-topics` | `expand_topics` | `{{topic}}`, `{{k}}` (how many topics) |
+| `plan-queries` | `plan` | `{{topic}}`, `{{k}}` (how many queries) |
+| `rank-results` | `rank` | `{{topic}}`, `{{candidates}}` (the numbered search results), `{{k}}` (how many links) |
+
+To create them, run once:
+
+```bash
+uv run python scripts/upload_prompts.py
+```
+
+It uploads the starting texts (in the script) as version 1 of each prompt, labelled `production`.
+From then on, edit the prompts in the Langfuse UI (Prompts), and move the `production` label to the
+version the agent should use. You can also create them by hand in the UI: type "Text", the names and
+variables above.
+
+`ask()` in `llm.py` fetches a prompt with `load_prompt()`, fills its variables with `prompt.compile(...)`,
+and puts the prompt into the model call's metadata, so each trace shows which prompt version produced it.
+The prompts live only in Langfuse: there is no copy in the code to fall back to. If Langfuse can't be
+reached, or a prompt is missing, the run fails with "Langfuse prompt '...' unavailable". The Langfuse
+package keeps a fetched prompt for 60 seconds, and if fetching again fails it keeps using the copy it
+already has.
+
+### Tracing
+
+Every run of the agent is a trace: the `plan`, `search` and `rank` steps, and each model call with its
+prompt, answer, token counts and timing.
+
+`tracing.run_config()` creates the Langfuse client from the settings and returns
+`{"callbacks": [CallbackHandler()]}`. `research()` and the API pass it to
 `research_graph.invoke()` / `research_graph.stream()` as `config=`, and LangGraph hands the handler to every step
 and model call in that run. Each run's id is also its Langfuse session id, and traces are tagged `research-agent`.
 The CLI calls `tracing.flush()` before it exits so the last trace is not lost.
@@ -263,4 +294,4 @@ uv run ruff check . && uv run ruff format --check .
 ```
 
 Tests replace the model and the web search with small fake functions using pytest's `monkeypatch`,
-so they need neither the gateway nor the network.
+so they need neither the gateway, Langfuse nor the network.

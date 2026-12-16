@@ -23,12 +23,14 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
     """
     calls = {"searched": [], "ranked_hits": None}
 
-    def fake_ask(schema, prompt):
+    def fake_ask(schema, prompt_name, **variables):
         if schema is RelatedTopics:
             return RelatedTopics(topics=list(related))
         if schema is SearchPlan:
             return SearchPlan(queries=queries)
-        calls["ranked_hits"] = [line for line in prompt.splitlines() if " | https://" in line]
+        calls["ranked_hits"] = [
+            line for line in variables["candidates"].splitlines() if " | https://" in line
+        ]
         return Selection(picks=picks)
 
     def fake_search_web(query, max_results):
@@ -123,10 +125,10 @@ def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
 
     working_ask = nodes.ask
 
-    def ask_with_broken_related_topics(schema, prompt):
+    def ask_with_broken_related_topics(schema, prompt_name, **variables):
         if schema is RelatedTopics:
             raise ValueError("Invalid json output")
-        return working_ask(schema, prompt)
+        return working_ask(schema, prompt_name, **variables)
 
     monkeypatch.setattr(nodes, "ask", ask_with_broken_related_topics)
     agents.research("x", max_links=10)

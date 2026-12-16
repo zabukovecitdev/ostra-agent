@@ -42,13 +42,13 @@ def test_reads_environment(monkeypatch):
 def test_empty_values_use_defaults(monkeypatch):
     monkeypatch.setenv("SEARCH_PROVIDERS", "")
     monkeypatch.setenv("SEARXNG_URL", "")
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "")
+    monkeypatch.setenv("LL_MAX_LINKS", "")
 
     settings = Settings()
 
     assert settings.search_providers == ["searxng", "duckduckgo"]
     assert settings.searxng_url is None
-    assert settings.langfuse_public_key is None
+    assert settings.max_links == 10
     assert settings.gateway_model == "ollama:qwen3.5:9b"
     assert settings.gateway_timeout == 120
 
@@ -63,6 +63,7 @@ def test_reads_dotenv_file(monkeypatch, tmp_path):
 def test_stops_with_one_line_per_problem(monkeypatch):
     monkeypatch.delenv("GATEWAY_BASE_URL", raising=False)
     monkeypatch.delenv("GATEWAY_API_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
     monkeypatch.setenv("LL_NUM_QUERIES", "0")
     monkeypatch.setenv("SEARCH_PROVIDERS", "searxng,bing")
 
@@ -72,5 +73,6 @@ def test_stops_with_one_line_per_problem(monkeypatch):
     message = str(stop.value.code)
     assert "GATEWAY_BASE_URL: required" in message
     assert "GATEWAY_API_KEY: required" in message
+    assert "LANGFUSE_SECRET_KEY: required" in message
     assert "LL_NUM_QUERIES: Input should be greater than 0 (got '0')" in message
     assert "SEARCH_PROVIDERS: Input should be 'searxng' or 'duckduckgo' (got 'bing')" in message

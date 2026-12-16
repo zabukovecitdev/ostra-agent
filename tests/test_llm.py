@@ -46,7 +46,7 @@ def test_ask_retries_invalid_model_output(fake_model):
     model = fake_model(None)
     model.with_structured_output = lambda schema: RunnableLambda(flaky)
 
-    assert llm.ask(SearchPlan, "x").queries == ["a"]
+    assert llm.ask(SearchPlan, "plan-queries", topic="x").queries == ["a"]
     assert len(calls) == llm.LLM_ATTEMPTS
     assert llm.failures_in_a_row == 0
 
@@ -88,3 +88,11 @@ def test_breaker_ignores_errors_that_are_not_the_gateway():
     with pytest.raises(ValueError):
         llm.call_gateway(RunnableLambda(bad_answer), "x")
     assert llm.failures_in_a_row == 0
+
+
+def test_ask_fills_the_langfuse_prompt(fake_model):
+    model = fake_model(SearchPlan(queries=["a"]))
+
+    llm.ask(SearchPlan, "plan-queries", topic="rust", k=2)
+
+    assert model.prompt == "plan-queries\ntopic: rust\nk: 2"

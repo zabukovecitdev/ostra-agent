@@ -29,9 +29,9 @@ class Settings(BaseSettings):
     search_providers: Annotated[list[SearchProvider], NoDecode] = Field(["searxng", "duckduckgo"], description="Comma-separated search backends, tried in this order")
     searxng_url: HttpUrl | None = Field(None, description="SearXNG base URL (unset skips SearXNG)")
     search_timeout: PositiveFloat = Field(10, description="Seconds to wait for one search request")
-    langfuse_base_url: HttpUrl | None = Field(None, description="Your Langfuse server, for example https://langfuse.example.com")
-    langfuse_public_key: str | None = Field(None, description="Langfuse public key (tracing needs it, the secret key and the URL)")
-    langfuse_secret_key: SecretStr | None = Field(None, description="Langfuse secret key (tracing needs it, the public key and the URL)")
+    langfuse_base_url: HttpUrl = Field(description="Your Langfuse server, for example https://langfuse.example.com")
+    langfuse_public_key: str = Field(description="Langfuse project public key (pk-lf-...)")
+    langfuse_secret_key: SecretStr = Field(description="Langfuse project secret key (sk-lf-...)")
 
     @field_validator("search_providers", mode="before")
     @classmethod

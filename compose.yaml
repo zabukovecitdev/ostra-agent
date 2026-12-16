@@ -24,9 +24,9 @@ x-agent-env: &agent-env
   # SearXNG first; DuckDuckGo (ddgs) only when SearXNG errors or finds nothing.
   SEARCH_PROVIDERS: ${SEARCH_PROVIDERS:-searxng,duckduckgo}
   SEARXNG_URL: http://searxng:8080
-  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
-  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:?set LANGFUSE_BASE_URL in .env}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set LANGFUSE_PUBLIC_KEY in .env}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set LANGFUSE_SECRET_KEY in .env}
 
 services:
   agent:

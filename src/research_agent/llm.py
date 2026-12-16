@@ -6,6 +6,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
 from research_agent.config import settings
+from research_agent.prompts import load_prompt
 
 LLM_ATTEMPTS = 3
 GATEWAY_RETRIES = 1
@@ -17,15 +18,17 @@ failures_in_a_row = 0
 paused_until = 0.0
 
 
-def ask[T: BaseModel](schema: type[T], prompt: str) -> T:
-    """Sends a prompt to the model through the AI gateway and parses the answer into a schema.
+def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) -> T:
+    """Fills a Langfuse prompt, sends it to the model through the AI gateway, and parses the answer.
 
-    Output that is cut off or does not match the schema is rare but fatal, so the call
-    is tried up to `LLM_ATTEMPTS` times. Gateway trouble is handled by `call_gateway()`.
+    The prompt goes into the call's metadata, so the trace in Langfuse shows which prompt version
+    produced the answer. Output that is cut off or does not match the schema is rare but fatal,
+    so the call is tried up to `LLM_ATTEMPTS` times. Gateway trouble is handled by `call_gateway()`.
 
     Args:
         schema: The pydantic model the answer must match.
-        prompt: The text to send to the model.
+        prompt_name: The prompt's name in Langfuse, for example `prompts.PLAN`.
+        **variables: The values for the prompt's variables, for example `topic="rust"`.
 
     Returns:
         The model's answer as an instance of `schema`.
@@ -33,9 +36,10 @@ def ask[T: BaseModel](schema: type[T], prompt: str) -> T:
     Raises:
         OutputParserException: When every attempt returns output that cannot be parsed.
         ValidationError: When every attempt returns output that does not match `schema`.
-        RuntimeError: When the gateway keeps failing and calls are paused.
+        RuntimeError: When the prompt cannot be loaded, or the gateway keeps failing and calls are paused.
         openai.APIError: When the gateway times out, is unreachable or answers with an error.
     """
+    prompt = load_prompt(prompt_name)
     chain = (
         get_model()
         .with_structured_output(schema)
@@ -44,8 +48,9 @@ def ask[T: BaseModel](schema: type[T], prompt: str) -> T:
             stop_after_attempt=LLM_ATTEMPTS,
             wait_exponential_jitter=False,
         )
+        .with_config(metadata={"langfuse_prompt": prompt})
     )
-    return call_gateway(chain, prompt)
+    return call_gateway(chain, prompt.compile(**variables))
 
 
 def get_model() -> ChatOpenAI:

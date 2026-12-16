@@ -8,7 +8,7 @@ from langgraph.types import Send
 from research_agent.config import settings
 from research_agent.llm import ask
 from research_agent.models import RelatedTopics, Resource, SearchPlan, Selection
-from research_agent.prompts import PLAN_PROMPT, RANK_PROMPT, RELATED_TOPICS_PROMPT
+from research_agent.prompts import PLAN, RANK, RELATED_TOPICS
 from research_agent.search import SearchHit, search_web
 
 log = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ def expand_topics(state: State) -> dict:
     if k <= 0:
         return {"related_topics": []}
     try:
-        suggestions = ask(RelatedTopics, RELATED_TOPICS_PROMPT.format(topic=topic, k=k)).topics
+        suggestions = ask(RelatedTopics, RELATED_TOPICS, topic=topic, k=k).topics
     except Exception as error:
         log.warning("could not get related topics for %r: %s", topic, error)
         return {"related_topics": []}
@@ -65,7 +65,7 @@ def plan(state: State) -> dict:
     topic = state["topic"]
     related = state.get("related_topics", [])
     k = settings.num_queries
-    queries = [q.strip() for q in ask(SearchPlan, PLAN_PROMPT.format(topic=topic, k=k)).queries]
+    queries = [q.strip() for q in ask(SearchPlan, PLAN, topic=topic, k=k).queries]
     queries = [q for q in queries if q][:k]
     return {"queries": list(dict.fromkeys([topic, *queries, *related]))}
 
@@ -110,8 +110,8 @@ def rank(state: State) -> dict:
         return {"resources": []}
 
     max_links = state["max_links"]
-    prompt = RANK_PROMPT.format(topic=state["topic"], candidates=format_candidates(hits), k=max_links)
-    selection = ask(Selection, prompt)
+    candidates = format_candidates(hits)
+    selection = ask(Selection, RANK, topic=state["topic"], candidates=candidates, k=max_links)
     return {"resources": to_resources(hits, selection, max_links)}
 
 

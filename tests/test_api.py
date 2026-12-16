@@ -30,7 +30,7 @@ def fake_agent(monkeypatch):
     def fake_search_web(query, max_results):
         return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
 
-    def fake_ask(schema, prompt):
+    def fake_ask(schema, prompt_name, **variables):
         if schema is RelatedTopics:
             return RelatedTopics(topics=["tokio"])
         if schema is SearchPlan:
@@ -68,7 +68,7 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent):
 
 
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
-    def broken_model(schema, prompt):
+    def broken_model(schema, prompt_name, **variables):
         raise ConnectionError("gateway unreachable")
 
     monkeypatch.setattr(nodes, "ask", broken_model)
