@@ -31,7 +31,7 @@ def new_run_config() -> dict:
     of the earlier run.
 
     Returns:
-        The Langfuse tracing settings, if tracing is on, and a new thread id. The thread id
+        The Langfuse tracing settings and a new thread id. The thread id
         is also the Langfuse session id.
     """
     run_id = str(uuid4())

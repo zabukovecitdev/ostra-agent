@@ -1,3 +1,4 @@
+import threading
 import time
 
 import openai
@@ -12,10 +13,12 @@ LLM_ATTEMPTS = 3
 GATEWAY_RETRIES = 1
 FAILURES_BEFORE_PAUSE = 3
 PAUSE_SECONDS = 30
-GATEWAY_ERRORS = (openai.APIConnectionError, openai.InternalServerError)
+GATEWAY_ERRORS = (openai.APIConnectionError, openai.InternalServerError, openai.RateLimitError)
+BAD_ANSWER_ERRORS = (OutputParserException, ValidationError, ValueError)
 
 failures_in_a_row = 0
 paused_until = 0.0
+breaker_lock = threading.Lock()
 
 
 def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) -> T:
@@ -44,7 +47,7 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) ->
         get_model()
         .with_structured_output(schema)
         .with_retry(
-            retry_if_exception_type=(OutputParserException, ValidationError, ValueError),
+            retry_if_exception_type=BAD_ANSWER_ERRORS,
             stop_after_attempt=LLM_ATTEMPTS,
             wait_exponential_jitter=False,
         )
@@ -77,8 +80,13 @@ def call_gateway(chain, prompt: str):
     """Runs a model call, with a simple circuit breaker in front of the gateway.
 
     After `FAILURES_BEFORE_PAUSE` gateway failures in a row, calls stop for `PAUSE_SECONDS`
-    and fail at once, so a run does not wait through every timeout. Only gateway trouble
-    counts: timeouts, lost connections and 5xx answers. A call that works resets the count.
+    and fail at once, so a run does not wait through every timeout. When the pause ends, one
+    call goes through to test the gateway while the others keep failing at once. If it fails
+    too, the pause starts again.
+
+    Only gateway trouble counts: timeouts, lost connections, 429 and 5xx answers. Any other
+    outcome, a good answer or one that cannot be parsed, shows the gateway answered and
+    resets the count. The web API runs requests in several threads, so a lock guards the count.
 
     Args:
         chain: The model call to run, as built by `ask()`.
@@ -91,15 +99,26 @@ def call_gateway(chain, prompt: str):
         RuntimeError: While calls are paused.
     """
     global failures_in_a_row, paused_until
-    if time.monotonic() < paused_until:
-        raise RuntimeError("AI gateway unavailable, try again in a few seconds")
+    with breaker_lock:
+        now = time.monotonic()
+        if now < paused_until:
+            raise RuntimeError("AI gateway unavailable, try again in a few seconds")
+        if failures_in_a_row >= FAILURES_BEFORE_PAUSE:
+            paused_until = now + PAUSE_SECONDS
     try:
         answer = chain.invoke(prompt)
     except GATEWAY_ERRORS:
-        failures_in_a_row += 1
-        if failures_in_a_row >= FAILURES_BEFORE_PAUSE:
-            paused_until = time.monotonic() + PAUSE_SECONDS
-            failures_in_a_row = 0
+        with breaker_lock:
+            failures_in_a_row += 1
+            if failures_in_a_row >= FAILURES_BEFORE_PAUSE:
+                paused_until = time.monotonic() + PAUSE_SECONDS
         raise
-    failures_in_a_row = 0
+    except Exception:
+        with breaker_lock:
+            failures_in_a_row = 0
+            paused_until = 0.0
+        raise
+    with breaker_lock:
+        failures_in_a_row = 0
+        paused_until = 0.0
     return answer

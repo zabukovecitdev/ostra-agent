@@ -6,7 +6,7 @@ from urllib.parse import urlsplit, urlunsplit
 from langgraph.types import Send
 
 from research_agent.config import settings
-from research_agent.llm import ask
+from research_agent.llm import BAD_ANSWER_ERRORS, ask
 from research_agent.models import RelatedTopics, Resource, SearchPlan, Selection
 from research_agent.prompts import PLAN, RANK, RELATED_TOPICS
 from research_agent.search import SearchHit, search_web
@@ -27,8 +27,8 @@ class State(TypedDict):
 def expand_topics(state: State) -> dict:
     """Asks the model for topics to learn together with the topic of the user.
 
-    Related topics are optional. When the model call fails, the step logs a warning and the
-    agent searches the topic alone.
+    Related topics are optional. When the model's answer cannot be parsed, the step logs a
+    warning and the agent searches the topic alone. When Langfuse or the gateway fails, the run stops.
 
     Args:
         state: The graph state. The step reads `topic`.
@@ -42,7 +42,7 @@ def expand_topics(state: State) -> dict:
         return {"related_topics": []}
     try:
         suggestions = ask(RelatedTopics, RELATED_TOPICS, topic=topic, k=k).topics
-    except Exception as error:
+    except BAD_ANSWER_ERRORS as error:
         log.warning("could not get related topics for %r: %s", topic, error)
         return {"related_topics": []}
     related = [t.strip() for t in suggestions]

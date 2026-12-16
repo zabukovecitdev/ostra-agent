@@ -192,10 +192,11 @@ curl "$GATEWAY_BASE_URL/chat/completions" \
 When the gateway fails:
 
 - Each call waits at most `GATEWAY_TIMEOUT` seconds, and a call that times out, loses its connection or
-  gets a 5xx answer is retried once.
+  gets a 429 or 5xx answer is retried once.
 - After 3 such failures in a row, a circuit breaker (`call_gateway()` in `llm.py`) stops calling the gateway
   for 30 seconds. Runs then fail at once with "AI gateway unavailable, try again in a few seconds",
-  shown by the CLI and as the error event of the web API.
+  shown by the CLI and as the error event of the web API. After the pause, one call tests the gateway;
+  if it fails, the pause starts again.
 - A model answer that cannot be parsed is not a gateway failure: `ask()` retries it as before.
 
 ## Langfuse: prompts and tracing
@@ -226,9 +227,12 @@ uv run python scripts/upload_prompts.py
 ```
 
 It uploads the starting texts (in the script) as version 1 of each prompt, labelled `production`.
+It skips a prompt that already exists in Langfuse. `--force` uploads it anyway as a new version and
+moves the `production` label to it, which replaces what you edited in the UI.
 From then on, edit the prompts in the Langfuse UI (Prompts), and move the `production` label to the
 version the agent should use. You can also create them by hand in the UI: type "Text", the names and
-variables above.
+variables above. If you rename or remove a variable in the UI, the agent does not notice: the
+`{{name}}` text is sent to the model as it is. Keep the variable names in the table.
 
 `ask()` in `llm.py` fetches a prompt with `load_prompt()`, fills its variables with `prompt.compile(...)`,
 and puts the prompt into the model call's metadata, so each trace shows which prompt version produced it.
@@ -242,8 +246,8 @@ already has.
 Every run of the agent is a trace: the `plan`, `search` and `rank` steps, and each model call with its
 prompt, answer, token counts and timing.
 
-`tracing.run_config()` creates the Langfuse client from the settings and returns
-`{"callbacks": [CallbackHandler()]}`. `research()` and the API pass it to
+`tracing.run_config(run_id)` creates the Langfuse client from the settings and returns the
+`CallbackHandler`, the run name `research`, and metadata with the session id and the `research-agent` tag. `research()` and the API pass it to
 `research_graph.invoke()` / `research_graph.stream()` as `config=`, and LangGraph hands the handler to every step
 and model call in that run. Each run's id is also its Langfuse session id, and traces are tagged `research-agent`.
 The CLI calls `tracing.flush()` before it exits so the last trace is not lost.
@@ -272,6 +276,7 @@ docker run --rm \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
   --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
   -e GATEWAY_BASE_URL=https://ai-gateway.example.com/openai/v1 -e GATEWAY_API_KEY \
+  -e LANGFUSE_BASE_URL=https://langfuse.example.com -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
   research-agent "rust async programming"
 ```
 

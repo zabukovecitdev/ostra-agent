@@ -81,6 +81,40 @@ def test_breaker_resets_after_a_call_that_works():
     assert llm.failures_in_a_row == 0
 
 
+def test_breaker_counts_only_failures_in_a_row():
+    def bad_answer(_prompt):
+        raise ValueError("cannot parse")
+
+    for call in [gateway_down, gateway_down, bad_answer, gateway_down]:
+        with pytest.raises((openai.APIConnectionError, ValueError)):
+            llm.call_gateway(RunnableLambda(call), "x")
+
+    assert llm.failures_in_a_row == 1
+    assert llm.paused_until == 0.0
+
+
+def test_breaker_lets_one_test_call_through_after_the_pause(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(llm, "failures_in_a_row", llm.FAILURES_BEFORE_PAUSE)
+
+    with pytest.raises(openai.APIConnectionError):
+        llm.call_gateway(RunnableLambda(gateway_down), "x")
+
+    with pytest.raises(RuntimeError, match="AI gateway unavailable"):
+        llm.call_gateway(RunnableLambda(lambda prompt: "answer"), "x")
+
+
+def test_breaker_counts_rate_limits():
+    def rate_limited(_prompt):
+        response = httpx.Response(429, request=httpx.Request("POST", "http://gateway.test/openai/v1"))
+        raise openai.RateLimitError("slow down", response=response, body=None)
+
+    with pytest.raises(openai.RateLimitError):
+        llm.call_gateway(RunnableLambda(rate_limited), "x")
+    assert llm.failures_in_a_row == 1
+
+
 def test_breaker_ignores_errors_that_are_not_the_gateway():
     def bad_answer(_prompt):
         raise ValueError("cannot parse")

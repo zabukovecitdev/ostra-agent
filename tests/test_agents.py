@@ -1,3 +1,5 @@
+import pytest
+
 from research_agent import agents, nodes
 from research_agent.config import settings
 from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
@@ -134,3 +136,15 @@ def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
     agents.research("x", max_links=10)
 
     assert sorted(calls["searched"]) == ["x", "x tutorial"]
+
+
+def test_stops_when_the_gateway_fails_while_finding_related_topics(monkeypatch):
+    fake_agent(monkeypatch, ["x tutorial"], {}, [])
+
+    def gateway_paused(schema, prompt_name, **variables):
+        raise RuntimeError("AI gateway unavailable, try again in a few seconds")
+
+    monkeypatch.setattr(nodes, "ask", gateway_paused)
+
+    with pytest.raises(RuntimeError, match="AI gateway unavailable"):
+        agents.research("x", max_links=10)

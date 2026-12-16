@@ -76,9 +76,8 @@ def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
         events = parse_sse(response.read().decode())
 
-    assert [event for event, _ in events] == ["status", "topics", "status", "error", "done"]
-    assert events[1][1] == {"related": []}
-    assert "gateway unreachable" in events[3][1]["message"]
+    assert [event for event, _ in events] == ["status", "error", "done"]
+    assert "gateway unreachable" in events[1][1]["message"]
 
 
 def test_stream_validates_parameters():
