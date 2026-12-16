@@ -22,8 +22,7 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(description="Find good articles and docs for learning a topic.")
     parser.add_argument("topic", help="What you want to learn about")
-    parser.add_argument("--model", help="Ollama model name (default: $OLLAMA_MODEL)")
-    parser.add_argument("--base-url", help="Ollama base URL (default: $OLLAMA_BASE_URL)")
+    parser.add_argument("--model", help="Model id on the AI gateway (default: $GATEWAY_MODEL)")
     parser.add_argument(
         "-n", "--max-links", type=int, default=settings.max_links, help="How many links to return"
     )
@@ -38,9 +37,7 @@ def main() -> int:
     )
     logging.getLogger("research_agent").setLevel(logging.INFO)
     if args.model:
-        settings.ollama_model = args.model
-    if args.base_url:
-        settings.ollama_base_url = args.base_url
+        settings.gateway_model = args.model
 
     resources = research(args.topic, args.max_links)
     flush()

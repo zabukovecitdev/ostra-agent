@@ -31,9 +31,11 @@ def new_run_config() -> dict:
     of the earlier run.
 
     Returns:
-        The Langfuse tracing settings, if tracing is on, and a new thread id.
+        The Langfuse tracing settings, if tracing is on, and a new thread id. The thread id
+        is also the Langfuse session id.
     """
-    return {**run_config(), "configurable": {"thread_id": str(uuid4())}}
+    run_id = str(uuid4())
+    return {**run_config(run_id), "configurable": {"thread_id": run_id}}
 
 
 def build_research_agent() -> CompiledStateGraph:

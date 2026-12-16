@@ -69,7 +69,7 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent):
 
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
     def broken_model(schema, prompt):
-        raise ConnectionError("ollama unreachable")
+        raise ConnectionError("gateway unreachable")
 
     monkeypatch.setattr(nodes, "ask", broken_model)
 
@@ -78,7 +78,7 @@ def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
 
     assert [event for event, _ in events] == ["status", "topics", "status", "error", "done"]
     assert events[1][1] == {"related": []}
-    assert "ollama unreachable" in events[3][1]["message"]
+    assert "gateway unreachable" in events[3][1]["message"]
 
 
 def test_stream_validates_parameters():

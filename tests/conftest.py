@@ -1,6 +1,7 @@
 import os
 
-os.environ.setdefault("OLLAMA_BASE_URL", "http://ollama.test:11434")
+os.environ.setdefault("GATEWAY_BASE_URL", "http://gateway.test/openai/v1")
+os.environ.setdefault("GATEWAY_API_KEY", "test-gateway-key")
 
 import pytest
 from langchain_core.runnables import RunnableLambda

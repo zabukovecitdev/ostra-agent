@@ -1,6 +1,6 @@
 # research-agent
 
-A LangGraph agent that uses an Ollama model to search the web and return a short,
+A LangGraph agent that uses a model behind your Langfuse AI Gateway to search the web and return a short,
 ranked list of URLs (docs, tutorials, articles, courses) for learning any topic.
 
 ## How it works
@@ -24,11 +24,11 @@ so reading them in this order works:
 | File | What it holds |
 | --- | --- |
 | `config.py` | Validated settings (`pydantic-settings`), read from environment variables and `.env` |
-| `llm.py` | The Ollama chat model, and `ask()`: send a prompt, get an answer in a pydantic shape, retry invalid output |
+| `llm.py` | The chat model behind the AI gateway, `ask()`: send a prompt, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `prompts.py` | The prompt texts: `RELATED_TOPICS_PROMPT`, `PLAN_PROMPT`, `RANK_PROMPT` |
 | `models.py` | The pydantic shapes: `Resource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `tracing.py` | Optional Langfuse tracing: `run_config()` for a graph run, `flush()` |
+| `tracing.py` | Optional Langfuse tracing: `run_config()` for a graph run, `start_langfuse()`, `flush()` |
 | `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, and the rank helpers `dedupe()` and `to_resources()` |
 | `agents.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
@@ -46,8 +46,7 @@ uv sync
 ## Usage
 
 ```bash
-export OLLAMA_BASE_URL=http://localhost:11434   # required, or set it in .env
-export OLLAMA_MODEL=qwen3.5:9b          # any model on your server that supports structured output
+cp .env.example .env                    # then set GATEWAY_BASE_URL and GATEWAY_API_KEY in it
 uv run research-agent "rust async programming"
 uv run research-agent "kubernetes operators" -n 5 --json
 ```
@@ -148,8 +147,10 @@ a missing or invalid value stops the program with one line per problem.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `OLLAMA_BASE_URL` | required | Ollama server |
-| `OLLAMA_MODEL` | `qwen3.5:9b` | Model name |
+| `GATEWAY_BASE_URL` | required | OpenAI route of your Langfuse AI Gateway, ending in `/openai/v1` |
+| `GATEWAY_API_KEY` | required | Gateway key, sent as a `Bearer` token |
+| `GATEWAY_MODEL` | `ollama:qwen3.5:9b` | Model id on the gateway, as `<connection>:<model>` |
+| `GATEWAY_TIMEOUT` | `120` | Seconds to wait for one model answer |
 | `LL_NUM_QUERIES` | `4` | Search queries the model writes |
 | `LL_NUM_RELATED_TOPICS` | `3` | Related topics the model suggests; each is searched too (`0` turns this off) |
 | `LL_RESULTS_PER_QUERY` | `8` | Results fetched per query |
@@ -159,73 +160,68 @@ a missing or invalid value stops the program with one line per problem.
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |
 | `SEARXNG_SECRET` | required by compose | SearXNG `server.secret_key` |
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `research-agent-api` listens |
-| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | unset | Langfuse keys; tracing is on only when both are set |
-| `LANGFUSE_BASE_URL` | Langfuse Cloud (`http://langfuse-web:3000` in compose) | Where traces are sent |
+| `LANGFUSE_BASE_URL` | unset | Your Langfuse server, where traces are sent |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | unset | Langfuse project keys; tracing is on only when these and the URL are set |
 
 All of these can go in `.env`; [`.env.example`](.env.example) lists them.
+
+## The AI gateway
+
+Every model call goes through your [Langfuse AI Gateway](https://langfuse.com/docs/gateway), using its
+OpenAI-compatible API (`ChatOpenAI` from `langchain-openai`). The gateway is the only way to a model:
+there is no fallback to calling Ollama directly, because that would skip the gateway's key check and logging.
+
+Set up once in Langfuse:
+
+1. In AI Gateway, add an OpenAI-type connection named `ollama`. Under "Show advanced settings", set
+   API Base URL to your Ollama server's OpenAI route, for example `https://ollama.example.com/v1`.
+   Self-hosted Langfuse blocks private addresses for connections, so you may need to allow your Ollama
+   host on Langfuse web and the gateway (`LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST` and related settings).
+2. Create a gateway key, ideally from a service account, and put it in `GATEWAY_API_KEY`.
+3. The model id is `<connection>:<model>`, so `ollama:qwen3.5:9b`.
+
+Check it from your machine before running the agent:
+
+```bash
+curl "$GATEWAY_BASE_URL/chat/completions" \
+  -H "Authorization: Bearer $GATEWAY_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"ollama:qwen3.5:9b","messages":[{"role":"user","content":"Say hi"}]}'
+```
+
+When the gateway fails:
+
+- Each call waits at most `GATEWAY_TIMEOUT` seconds, and a call that times out, loses its connection or
+  gets a 5xx answer is retried once.
+- After 3 such failures in a row, a circuit breaker (`call_gateway()` in `llm.py`) stops calling the gateway
+  for 30 seconds. Runs then fail at once with "AI gateway unavailable, try again in a few seconds",
+  shown by the CLI and as the error event of the web API.
+- A model answer that cannot be parsed is not a gateway failure: `ask()` retries it as before.
 
 ## Tracing with Langfuse
 
 [Langfuse](https://langfuse.com) records every run of the agent as a trace: the `plan`, `search` and
 `rank` steps, and each model call with its prompt, answer, token counts and timing. It is optional:
-without `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` the agent runs exactly as before and sends nothing.
+without `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` the agent sends nothing.
 
-How it works in the code: `tracing.run_config()` returns `{"callbacks": [CallbackHandler()]}` from
-the `langfuse` package (or `{}` without keys). `research()` and the API pass it to `research_graph.invoke()` /
-`research_graph.stream()` as `config=`, and LangGraph hands the handler to every step and model call in that run.
-The CLI calls `tracing.flush()` before it exits so the last trace is not lost.
-
-### Self-hosted, with Docker
-
-[`compose.langfuse.yaml`](compose.langfuse.yaml) runs Langfuse next to the agent: the web UI, a
-worker, Postgres, ClickHouse, Redis and MinIO. Only the UI publishes a port (3000); the agent reaches it
-inside the compose network at `http://langfuse-web:3000`. On the first start Langfuse creates a
-user, an organization and a project whose keys are your `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`,
-so there is nothing to click through.
+Create a project in your Langfuse, copy its keys from the project settings, and set in `.env`:
 
 ```bash
-cat >> .env <<ENV
-COMPOSE_FILE=compose.yaml:compose.langfuse.yaml
-LANGFUSE_PUBLIC_KEY=pk-lf-$(openssl rand -hex 16)
-LANGFUSE_SECRET_KEY=sk-lf-$(openssl rand -hex 16)
-LANGFUSE_INIT_USER_EMAIL=you@example.com
-LANGFUSE_INIT_USER_PASSWORD=$(openssl rand -hex 12)
-LANGFUSE_SALT=$(openssl rand -hex 32)
-LANGFUSE_ENCRYPTION_KEY=$(openssl rand -hex 32)
-LANGFUSE_NEXTAUTH_SECRET=$(openssl rand -hex 32)
-LANGFUSE_POSTGRES_PASSWORD=$(openssl rand -hex 32)
-LANGFUSE_CLICKHOUSE_PASSWORD=$(openssl rand -hex 32)
-LANGFUSE_REDIS_PASSWORD=$(openssl rand -hex 32)
-LANGFUSE_MINIO_PASSWORD=$(openssl rand -hex 32)
-ENV
-grep LANGFUSE_INIT_USER_PASSWORD .env        # the password to sign in with
-docker compose up -d web                       # also starts the API, SearXNG and Langfuse
-```
-
-Then run a search in the web app and open http://localhost:3000 to see its trace.
-`COMPOSE_FILE` in `.env` makes every `docker compose` command include the Langfuse file;
-remove that line to run without it. If you open Langfuse at another address than
-`http://localhost:3000`, set `LANGFUSE_URL` to it (sign-in needs it) and `LANGFUSE_PORT` to change the port.
-Langfuse keeps its data in Docker volumes (`langfuse_*`); `docker compose down -v` deletes them.
-
-The Langfuse containers come from Langfuse's own
-[docker-compose.yml](https://github.com/langfuse/langfuse/blob/main/docker-compose.yml) (v4), trimmed to
-what tracing needs. They run with `no-new-privileges`, and ClickHouse and MinIO as non-root users,
-but not with the agent's full hardening (read-only filesystem, all capabilities dropped): Postgres
-and Redis need to switch users when they start, and the Langfuse images aren't tested that way.
-
-### Langfuse Cloud or another server
-
-Set only the keys and the address, no `COMPOSE_FILE`:
-
-```bash
+LANGFUSE_BASE_URL=https://langfuse.example.com
 LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_BASE_URL=https://cloud.langfuse.com
 ```
 
-Outside Docker, `uv run` doesn't read `.env` by itself: export the three variables, or run
-`uv run --env-file .env research-agent "..."`. Against the self-hosted Langfuse, use `LANGFUSE_BASE_URL=http://localhost:3000` there.
+How it works in the code: `tracing.run_config()` creates the Langfuse client from these settings and returns
+`{"callbacks": [CallbackHandler()]}` (or `{}` without them). `research()` and the API pass it to
+`research_graph.invoke()` / `research_graph.stream()` as `config=`, and LangGraph hands the handler to every step
+and model call in that run. Each run's id is also its Langfuse session id, and traces are tagged `research-agent`.
+The CLI calls `tracing.flush()` before it exits so the last trace is not lost.
+
+The gateway records its own traces of the same model calls, tagged `research-agent` too. Its default "Usage"
+recording mode keeps prompts and answers out of them; the agent's trace has those.
+
+If your Langfuse or gateway uses a certificate from your own CA, the containers need it: mount a bundle with
+your CA and the public roots read-only and set `SSL_CERT_FILE` to it.
 
 ## Docker
 
@@ -234,7 +230,7 @@ echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env   # once
 docker compose build
 docker compose up -d api                      # streaming API on http://localhost:8000 (API_PORT to change)
 docker compose run --rm agent "rust async programming"
-OLLAMA_MODEL=llama3.1:8b docker compose run --rm agent "kubernetes operators" -n 5 --json
+GATEWAY_MODEL=ollama:llama3.1:8b docker compose run --rm agent "kubernetes operators" -n 5 --json
 ```
 
 Or without compose, with the same hardening flags:
@@ -244,7 +240,7 @@ docker build -t research-agent .
 docker run --rm \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
   --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
-  -e OLLAMA_BASE_URL=http://ollama.example:11434 -e OLLAMA_MODEL=qwen3.5:9b \
+  -e GATEWAY_BASE_URL=https://ai-gateway.example.com/openai/v1 -e GATEWAY_API_KEY \
   research-agent "rust async programming"
 ```
 
@@ -267,4 +263,4 @@ uv run ruff check . && uv run ruff format --check .
 ```
 
 Tests replace the model and the web search with small fake functions using pytest's `monkeypatch`,
-so they need neither Ollama nor the network.
+so they need neither the gateway nor the network.

@@ -7,6 +7,7 @@ from pydantic import (
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
+    SecretStr,
     ValidationError,
     field_validator,
 )
@@ -17,8 +18,10 @@ SearchProvider = Literal["searxng", "duckduckgo"]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
-    ollama_base_url: HttpUrl = Field(description="Ollama server URL")
-    ollama_model: str = Field("qwen3.5:4b", description="Ollama model name")
+    gateway_base_url: HttpUrl = Field(description="OpenAI-compatible URL of the Langfuse AI Gateway, for example https://ai-gateway.example.com/openai/v1")
+    gateway_api_key: SecretStr = Field(description="Gateway key the agent sends as a Bearer token")
+    gateway_model: str = Field("ollama:qwen3.5:9b", description="Model id the gateway knows, as <connection>:<model>")
+    gateway_timeout: PositiveFloat = Field(120, description="Seconds to wait for one model answer from the gateway")
     num_queries: PositiveInt = Field(4, validation_alias="LL_NUM_QUERIES", description="Search queries the model writes")
     num_related_topics: NonNegativeInt = Field(3, validation_alias="LL_NUM_RELATED_TOPICS", description="Related topics the model suggests, each searched too (0 turns this off)")
     results_per_query: PositiveInt = Field(8, validation_alias="LL_RESULTS_PER_QUERY", description="Results fetched per query")
@@ -26,8 +29,9 @@ class Settings(BaseSettings):
     search_providers: Annotated[list[SearchProvider], NoDecode] = Field(["searxng", "duckduckgo"], description="Comma-separated search backends, tried in this order")
     searxng_url: HttpUrl | None = Field(None, description="SearXNG base URL (unset skips SearXNG)")
     search_timeout: PositiveFloat = Field(10, description="Seconds to wait for one search request")
-    langfuse_public_key: str | None = Field(None, description="Langfuse public key (tracing needs both)")
-    langfuse_secret_key: str | None = Field(None, description="Langfuse secret key (tracing needs both)")
+    langfuse_base_url: HttpUrl | None = Field(None, description="Your Langfuse server, for example https://langfuse.example.com")
+    langfuse_public_key: str | None = Field(None, description="Langfuse public key (tracing needs it, the secret key and the URL)")
+    langfuse_secret_key: SecretStr | None = Field(None, description="Langfuse secret key (tracing needs it, the public key and the URL)")
 
     @field_validator("search_providers", mode="before")
     @classmethod

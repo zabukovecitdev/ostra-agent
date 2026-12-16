@@ -34,8 +34,7 @@ COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    HOME=/tmp \
-    OLLAMA_MODEL=qwen3.5:9b
+    HOME=/tmp
 
 EXPOSE 8000
 
