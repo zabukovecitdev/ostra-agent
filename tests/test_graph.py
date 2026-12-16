@@ -1,6 +1,6 @@
 import pytest
 
-from research_agent import agents, nodes
+from research_agent import graph, nodes
 from research_agent.config import settings
 from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
 from research_agent.search import SearchHit
@@ -58,7 +58,7 @@ def test_searches_topic_and_planned_queries_and_maps_picks(monkeypatch):
     ]
     calls = fake_agent(monkeypatch, ["langgraph tutorial", "  "], results, picks)
 
-    resources = agents.research("langgraph", max_links=10)
+    resources = graph.research("langgraph", max_links=10)
 
     assert sorted(calls["searched"]) == ["langgraph", "langgraph tutorial"]
     assert len(calls["ranked_hits"]) == 2
@@ -77,7 +77,7 @@ def test_drops_invalid_and_repeated_indexes(monkeypatch):
     ]
     fake_agent(monkeypatch, [], {"x": [hit("https://a.com", "A"), hit("https://b.com", "B")]}, picks)
 
-    resources = agents.research("x", max_links=10)
+    resources = graph.research("x", max_links=10)
 
     assert [r.url for r in resources] == ["https://b.com"]
 
@@ -88,7 +88,7 @@ def test_respects_max_links_and_query_limit(monkeypatch):
     picks = [Pick(index=i, kind="other", reason="r") for i in range(5)]
     calls = fake_agent(monkeypatch, ["a", "b", "c"], {"q": hits}, picks)
 
-    resources = agents.research("q", max_links=2)
+    resources = graph.research("q", max_links=2)
 
     assert sorted(calls["searched"]) == ["a", "q"]
     assert len(resources) == 2
@@ -97,7 +97,7 @@ def test_respects_max_links_and_query_limit(monkeypatch):
 def test_returns_empty_without_ranking_when_search_finds_nothing(monkeypatch):
     calls = fake_agent(monkeypatch, ["nothing"], {}, [])
 
-    assert agents.research("void", max_links=10) == []
+    assert graph.research("void", max_links=10) == []
     assert calls["ranked_hits"] is None
 
 
@@ -105,7 +105,7 @@ def test_searches_related_topics_too(monkeypatch):
     related = ["Kubernetes", " ", "docker", "Kubernetes"]
     calls = fake_agent(monkeypatch, ["docker tutorial"], {}, [], related=related)
 
-    agents.research("Docker", max_links=10)
+    graph.research("Docker", max_links=10)
 
     assert sorted(calls["searched"]) == ["Docker", "Kubernetes", "docker tutorial"]
 
@@ -113,12 +113,12 @@ def test_searches_related_topics_too(monkeypatch):
 def test_limits_related_topics_and_can_turn_them_off(monkeypatch):
     monkeypatch.setattr(settings, "num_related_topics", 1)
     calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
-    agents.research("x", max_links=10)
+    graph.research("x", max_links=10)
     assert sorted(calls["searched"]) == ["a", "x"]
 
     monkeypatch.setattr(settings, "num_related_topics", 0)
     calls = fake_agent(monkeypatch, [], {}, [], related=["a", "b"])
-    agents.research("x", max_links=10)
+    graph.research("x", max_links=10)
     assert calls["searched"] == ["x"]
 
 
@@ -133,7 +133,7 @@ def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
         return working_ask(schema, prompt_name, **variables)
 
     monkeypatch.setattr(nodes, "ask", ask_with_broken_related_topics)
-    agents.research("x", max_links=10)
+    graph.research("x", max_links=10)
 
     assert sorted(calls["searched"]) == ["x", "x tutorial"]
 
@@ -147,4 +147,4 @@ def test_stops_when_the_gateway_fails_while_finding_related_topics(monkeypatch):
     monkeypatch.setattr(nodes, "ask", gateway_paused)
 
     with pytest.raises(RuntimeError, match="AI gateway unavailable"):
-        agents.research("x", max_links=10)
+        graph.research("x", max_links=10)
