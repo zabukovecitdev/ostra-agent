@@ -1,16 +1,17 @@
 [project]
 name = "research-agent"
 version = "0.1.0"
-description = "LangGraph agent that uses an Ollama model to find good articles and docs for learning any topic"
+description = "LangGraph agent that uses a model behind an AI gateway to find good articles and docs for learning any topic"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "ddgs>=9.16.1",
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
-    "langchain-ollama>=1.2.0",
+    "langchain-openai>=1.8.10",
     "langfuse>=5.3.0",
     "langgraph>=1.2.25",
+    "openai>=3.71.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "rich>=15.0.0",

@@ -1,28 +1,25 @@
 from research_agent import tracing
-from research_agent.config import settings
 
 
-def test_tracing_is_off_without_keys(monkeypatch):
-    monkeypatch.setattr(settings, "langfuse_public_key", None)
-    monkeypatch.setattr(settings, "langfuse_secret_key", None)
+def test_langfuse_client_uses_the_settings(monkeypatch):
+    created = {}
+    monkeypatch.setattr(tracing, "Langfuse", lambda **kwargs: created.update(kwargs))
 
-    assert tracing.tracing_enabled() is False
-    assert tracing.run_config() == {}
-    tracing.flush()
+    tracing.start_langfuse()
 
-
-def test_tracing_needs_both_keys(monkeypatch):
-    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test")
-    monkeypatch.setattr(settings, "langfuse_secret_key", None)
-
-    assert tracing.tracing_enabled() is False
+    assert created == {
+        "public_key": "pk-lf-test",
+        "secret_key": "sk-lf-test",
+        "base_url": "http://langfuse.test",
+    }
 
 
-def test_tracing_adds_the_langfuse_handler(monkeypatch):
-    monkeypatch.setattr(settings, "langfuse_public_key", "pk-lf-test")
-    monkeypatch.setattr(settings, "langfuse_secret_key", "sk-lf-test")
-    monkeypatch.setattr(tracing, "CallbackHandler", lambda: "fake handler")
+def test_run_config_traces_the_run_as_a_session(monkeypatch):
+    monkeypatch.setattr(tracing, "Langfuse", lambda **kwargs: None)
+    monkeypatch.setattr(tracing, "CallbackHandler", lambda public_key: f"handler for {public_key}")
 
-    run = tracing.run_config()
-    assert run["callbacks"] == ["fake handler"]
+    run = tracing.run_config("run-1")
+
+    assert run["callbacks"] == ["handler for pk-lf-test"]
     assert run["run_name"] == "research"
+    assert run["metadata"]["langfuse_session_id"] == "run-1"

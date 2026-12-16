@@ -1,3 +1,5 @@
+import pytest
+
 from research_agent import agents, nodes
 from research_agent.config import settings
 from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
@@ -23,12 +25,14 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
     """
     calls = {"searched": [], "ranked_hits": None}
 
-    def fake_ask(schema, prompt):
+    def fake_ask(schema, prompt_name, **variables):
         if schema is RelatedTopics:
             return RelatedTopics(topics=list(related))
         if schema is SearchPlan:
             return SearchPlan(queries=queries)
-        calls["ranked_hits"] = [line for line in prompt.splitlines() if " | https://" in line]
+        calls["ranked_hits"] = [
+            line for line in variables["candidates"].splitlines() if " | https://" in line
+        ]
         return Selection(picks=picks)
 
     def fake_search_web(query, max_results):
@@ -123,12 +127,24 @@ def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
 
     working_ask = nodes.ask
 
-    def ask_with_broken_related_topics(schema, prompt):
+    def ask_with_broken_related_topics(schema, prompt_name, **variables):
         if schema is RelatedTopics:
             raise ValueError("Invalid json output")
-        return working_ask(schema, prompt)
+        return working_ask(schema, prompt_name, **variables)
 
     monkeypatch.setattr(nodes, "ask", ask_with_broken_related_topics)
     agents.research("x", max_links=10)
 
     assert sorted(calls["searched"]) == ["x", "x tutorial"]
+
+
+def test_stops_when_the_gateway_fails_while_finding_related_topics(monkeypatch):
+    fake_agent(monkeypatch, ["x tutorial"], {}, [])
+
+    def gateway_paused(schema, prompt_name, **variables):
+        raise RuntimeError("AI gateway unavailable, try again in a few seconds")
+
+    monkeypatch.setattr(nodes, "ask", gateway_paused)
+
+    with pytest.raises(RuntimeError, match="AI gateway unavailable"):
+        agents.research("x", max_links=10)

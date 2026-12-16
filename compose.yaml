@@ -3,7 +3,6 @@
 # Web:  docker compose up -d web   (http://localhost:8080, starts the API and SearXNG too)
 # First: echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
 #       curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
-# Tracing with Langfuse (optional): see compose.langfuse.yaml and .env.example.
 
 # Hardening shared by every service: read-only root filesystem, non-root user,
 # no way to gain privileges.
@@ -19,15 +18,16 @@ x-hardening: &hardening
   mem_limit: 512m
 
 x-agent-env: &agent-env
-  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:?set OLLAMA_BASE_URL in .env, e.g. http://localhost:11434}
-  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
+  GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:?set GATEWAY_BASE_URL in .env}
+  GATEWAY_API_KEY: ${GATEWAY_API_KEY:?set GATEWAY_API_KEY in .env}
+  GATEWAY_MODEL: ${GATEWAY_MODEL:-ollama:qwen3.5:9b}
+  GATEWAY_TIMEOUT: ${GATEWAY_TIMEOUT:-120}
   # SearXNG first; DuckDuckGo (ddgs) only when SearXNG errors or finds nothing.
   SEARCH_PROVIDERS: ${SEARCH_PROVIDERS:-searxng,duckduckgo}
   SEARXNG_URL: http://searxng:8080
-  # Langfuse tracing: on only when both keys are set. See compose.langfuse.yaml.
-  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
-  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
-  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://langfuse-web:3000}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:?set LANGFUSE_BASE_URL in .env}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set LANGFUSE_PUBLIC_KEY in .env}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set LANGFUSE_SECRET_KEY in .env}
 
 services:
   agent:

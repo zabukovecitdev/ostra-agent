@@ -30,7 +30,7 @@ def fake_agent(monkeypatch):
     def fake_search_web(query, max_results):
         return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
 
-    def fake_ask(schema, prompt):
+    def fake_ask(schema, prompt_name, **variables):
         if schema is RelatedTopics:
             return RelatedTopics(topics=["tokio"])
         if schema is SearchPlan:
@@ -68,17 +68,16 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent):
 
 
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
-    def broken_model(schema, prompt):
-        raise ConnectionError("ollama unreachable")
+    def broken_model(schema, prompt_name, **variables):
+        raise ConnectionError("gateway unreachable")
 
     monkeypatch.setattr(nodes, "ask", broken_model)
 
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
         events = parse_sse(response.read().decode())
 
-    assert [event for event, _ in events] == ["status", "topics", "status", "error", "done"]
-    assert events[1][1] == {"related": []}
-    assert "ollama unreachable" in events[3][1]["message"]
+    assert [event for event, _ in events] == ["status", "error", "done"]
+    assert "gateway unreachable" in events[1][1]["message"]
 
 
 def test_stream_validates_parameters():

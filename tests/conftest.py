@@ -1,11 +1,15 @@
 import os
 
-os.environ.setdefault("OLLAMA_BASE_URL", "http://ollama.test:11434")
+os.environ.setdefault("GATEWAY_BASE_URL", "http://gateway.test/openai/v1")
+os.environ.setdefault("GATEWAY_API_KEY", "test-gateway-key")
+os.environ.setdefault("LANGFUSE_BASE_URL", "http://langfuse.test")
+os.environ.setdefault("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+os.environ.setdefault("LANGFUSE_SECRET_KEY", "sk-lf-test")
 
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from research_agent import llm
+from research_agent import agents, llm
 
 
 class FakeModel:
@@ -21,6 +25,28 @@ class FakeModel:
     def invoke(self, prompt):
         self.prompt = prompt
         return self.answer
+
+
+class FakePrompt:
+    def __init__(self, name):
+        self.name = name
+
+    def compile(self, **variables):
+        lines = [f"{key}: {value}" for key, value in variables.items()]
+        return "\n".join([self.name, *lines])
+
+
+@pytest.fixture(autouse=True)
+def no_langfuse(monkeypatch):
+    """Keeps every test away from Langfuse: prompts come from `FakePrompt`, and runs are not traced.
+
+    A fake prompt compiles to its name and one `name: value` line per variable.
+
+    Args:
+        monkeypatch: The pytest fixture that undoes the change after the test.
+    """
+    monkeypatch.setattr(llm, "load_prompt", FakePrompt)
+    monkeypatch.setattr(agents, "run_config", lambda run_id: {})
 
 
 @pytest.fixture
