@@ -13,6 +13,10 @@ from research_agent.search import SearchHit, search_web
 
 log = logging.getLogger(__name__)
 
+# Related topics should be varied, so this step lets the model be more creative.
+# The other steps use temperature 0 for repeatable answers.
+RELATED_TOPICS_TEMPERATURE = 0.8
+
 
 class State(TypedDict):
     topic: str
@@ -41,7 +45,9 @@ def expand_topics(state: State) -> dict:
     if k <= 0:
         return {"related_topics": []}
     try:
-        suggestions = ask(RelatedTopics, RELATED_TOPICS, topic=topic, k=k).topics
+        suggestions = ask(
+            RelatedTopics, RELATED_TOPICS, temperature=RELATED_TOPICS_TEMPERATURE, topic=topic, k=k
+        ).topics
     except BAD_ANSWER_ERRORS as error:
         log.warning("could not get related topics for %r: %s", topic, error)
         return {"related_topics": []}
