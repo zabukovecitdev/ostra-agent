@@ -15,6 +15,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project --no-dev --no-cache
 
+# scripts/ is not copied. upload_prompts.py runs on the host, not in this image.
 COPY README.md ./
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable --no-cache

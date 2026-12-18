@@ -8,10 +8,14 @@ from langgraph.types import Send
 from ostra_agent.config import settings
 from ostra_agent.llm import BAD_ANSWER_ERRORS, ask
 from ostra_agent.models import RelatedTopics, Resource, SearchPlan, Selection
-from ostra_agent.prompts import PLAN, RANK, RELATED_TOPICS
+from ostra_agent.prompts import PLAN_PROMPT_NAME, RANK_PROMPT_NAME, RELATED_TOPICS_PROMPT_NAME
 from ostra_agent.search import SearchHit, search_web
 
 log = logging.getLogger(__name__)
+
+# Related topics should be varied, so this step lets the model be more creative.
+# The other steps use temperature 0 for repeatable answers.
+RELATED_TOPICS_TEMPERATURE = 0.8
 
 
 class State(TypedDict):
@@ -22,6 +26,15 @@ class State(TypedDict):
     hits: Annotated[list[SearchHit], operator.add]
     searched: Annotated[list[str], operator.add]
     resources: list[Resource]
+
+
+class SearchTask(TypedDict):
+    """The input of one parallel search.
+
+    `send_to_search` builds one of these per query.
+    """
+
+    query: str
 
 
 def expand_topics(state: State) -> dict:
@@ -41,7 +54,13 @@ def expand_topics(state: State) -> dict:
     if k <= 0:
         return {"related_topics": []}
     try:
-        suggestions = ask(RelatedTopics, RELATED_TOPICS, topic=topic, k=k).topics
+        suggestions = ask(
+            RelatedTopics,
+            RELATED_TOPICS_PROMPT_NAME,
+            temperature=RELATED_TOPICS_TEMPERATURE,
+            topic=topic,
+            k=k,
+        ).topics
     except BAD_ANSWER_ERRORS as error:
         log.warning("could not get related topics for %r: %s", topic, error)
         return {"related_topics": []}
@@ -65,7 +84,7 @@ def plan(state: State) -> dict:
     topic = state["topic"]
     related = state.get("related_topics", [])
     k = settings.num_queries
-    queries = [q.strip() for q in ask(SearchPlan, PLAN, topic=topic, k=k).queries]
+    queries = [q.strip() for q in ask(SearchPlan, PLAN_PROMPT_NAME, topic=topic, k=k).queries]
     queries = [q for q in queries if q][:k]
     return {"queries": list(dict.fromkeys([topic, *queries, *related]))}
 
@@ -82,7 +101,7 @@ def send_to_search(state: State) -> list[Send]:
     return [Send("search", {"query": query}) for query in state["queries"]]
 
 
-def run_search(task: dict) -> dict:
+def run_search(task: SearchTask) -> dict:
     """Searches the web for one query.
 
     Args:
@@ -111,7 +130,7 @@ def rank(state: State) -> dict:
 
     max_links = state["max_links"]
     candidates = format_candidates(hits)
-    selection = ask(Selection, RANK, topic=state["topic"], candidates=candidates, k=max_links)
+    selection = ask(Selection, RANK_PROMPT_NAME, topic=state["topic"], candidates=candidates, k=max_links)
     return {"resources": to_resources(hits, selection, max_links)}
 
 

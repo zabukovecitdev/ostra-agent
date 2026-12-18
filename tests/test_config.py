@@ -20,7 +20,7 @@ def test_reads_environment(monkeypatch):
     monkeypatch.setenv("GATEWAY_MODEL", "ollama:qwen3:8b")
     monkeypatch.setenv("LANGFUSE_BASE_URL", "https://langfuse.test")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
-    monkeypatch.setenv("LL_MAX_LINKS", "3")
+    monkeypatch.setenv("RESEARCH_MAX_LINKS", "3")
     monkeypatch.setenv("SEARCH_PROVIDERS", " DuckDuckGo , searxng ")
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
     monkeypatch.setenv("SEARCH_TIMEOUT", "4.5")
@@ -53,6 +53,23 @@ def test_empty_values_use_defaults(monkeypatch):
     assert settings.gateway_timeout == 120
 
 
+def test_deprecated_ll_names_still_work(monkeypatch):
+    monkeypatch.setenv("LL_NUM_QUERIES", "2")
+    monkeypatch.setenv("LL_NUM_RELATED_TOPICS", "1")
+    monkeypatch.setenv("LL_RESULTS_PER_QUERY", "5")
+    monkeypatch.setenv("LL_MAX_LINKS", "7")
+
+    settings = Settings()
+
+    assert settings.num_queries == 2
+    assert settings.num_related_topics == 1
+    assert settings.results_per_query == 5
+    assert settings.max_links == 7
+
+    monkeypatch.setenv("RESEARCH_MAX_LINKS", "9")
+    assert Settings().max_links == 9
+
+
 def test_reads_dotenv_file(monkeypatch, tmp_path):
     monkeypatch.delenv("GATEWAY_BASE_URL", raising=False)
     (tmp_path / ".env").write_text("GATEWAY_BASE_URL=http://from-dotenv/openai/v1\n")
@@ -64,7 +81,7 @@ def test_stops_with_one_line_per_problem(monkeypatch):
     monkeypatch.delenv("GATEWAY_BASE_URL", raising=False)
     monkeypatch.delenv("GATEWAY_API_KEY", raising=False)
     monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
-    monkeypatch.setenv("LL_NUM_QUERIES", "0")
+    monkeypatch.setenv("RESEARCH_NUM_QUERIES", "0")
     monkeypatch.setenv("SEARCH_PROVIDERS", "searxng,bing")
 
     with pytest.raises(SystemExit) as stop:
@@ -74,5 +91,5 @@ def test_stops_with_one_line_per_problem(monkeypatch):
     assert "GATEWAY_BASE_URL: required" in message
     assert "GATEWAY_API_KEY: required" in message
     assert "LANGFUSE_SECRET_KEY: required" in message
-    assert "LL_NUM_QUERIES: Input should be greater than 0 (got '0')" in message
+    assert "RESEARCH_NUM_QUERIES: Input should be greater than 0 (got '0')" in message
     assert "SEARCH_PROVIDERS: Input should be 'searxng' or 'duckduckgo' (got 'bing')" in message

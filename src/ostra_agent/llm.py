@@ -7,6 +7,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
 from ostra_agent.config import settings
+from ostra_agent.errors import UserFacingError, gateway_failure
 from ostra_agent.prompts import load_prompt
 
 LLM_ATTEMPTS = 3
@@ -18,10 +19,11 @@ BAD_ANSWER_ERRORS = (OutputParserException, ValidationError, ValueError)
 
 failures_in_a_row = 0
 paused_until = 0.0
+breaker_epoch = 0
 breaker_lock = threading.Lock()
 
 
-def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) -> T:
+def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.0, **variables: object) -> T:
     """Fills a Langfuse prompt, sends it to the model through the AI gateway, and parses the answer.
 
     The prompt goes into the call's metadata, so the trace in Langfuse shows which prompt version
@@ -30,7 +32,8 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) ->
 
     Args:
         schema: The pydantic model the answer must match.
-        prompt_name: The prompt's name in Langfuse, for example `prompts.PLAN`.
+        prompt_name: The prompt's name in Langfuse, for example `prompts.PLAN_PROMPT_NAME`.
+        temperature: How random the answer is. 0 gives the most repeatable answers.
         **variables: The values for the prompt's variables, for example `topic="rust"`.
 
     Returns:
@@ -39,12 +42,12 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) ->
     Raises:
         OutputParserException: When every attempt returns output that cannot be parsed.
         ValidationError: When every attempt returns output that does not match `schema`.
-        RuntimeError: When the prompt cannot be loaded, or the gateway keeps failing and calls are paused.
-        openai.APIError: When the gateway times out, is unreachable or answers with an error.
+        UserFacingError: When the prompt cannot be loaded, the gateway is unreachable or rejects the
+            call, or calls are paused after repeated gateway failures.
     """
     prompt = load_prompt(prompt_name)
     chain = (
-        get_model()
+        get_model(temperature)
         .with_structured_output(schema)
         .with_retry(
             retry_if_exception_type=BAD_ANSWER_ERRORS,
@@ -53,23 +56,36 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) ->
         )
         .with_config(metadata={"langfuse_prompt": prompt})
     )
-    return call_gateway(chain, prompt.compile(**variables))
+    try:
+        return call_gateway(chain, prompt.compile(**variables))
+    except GATEWAY_ERRORS as error:
+        raise gateway_failure(
+            error,
+            url=str(settings.gateway_base_url).rstrip("/"),
+            model=settings.gateway_model,
+        ) from error
 
 
-def get_model() -> ChatOpenAI:
+def get_model(temperature: float = 0.0) -> ChatOpenAI:
     """Creates the chat model behind the Langfuse AI Gateway.
 
     The gateway is the only way to reach a model. There is no fallback to another server.
 
+    Args:
+        temperature: How random the answers are. The default 0 makes them as repeatable as possible.
+
     Returns:
-        The chat model, with temperature 0 to make its answers as repeatable as possible.
+        The chat model.
         A call that times out, loses its connection or gets a 5xx answer is retried once.
+        Thinking is turned off (`reasoning_effort="none"`): the agent only needs the JSON
+        answer, and thinking makes every call much slower.
     """
     return ChatOpenAI(
         base_url=str(settings.gateway_base_url),
         api_key=settings.gateway_api_key,
         model=settings.gateway_model,
-        temperature=0,
+        temperature=temperature,
+        reasoning_effort="none",
         timeout=settings.gateway_timeout,
         max_retries=GATEWAY_RETRIES,
         default_headers={"langfuse-tags": "ostra-agent"},
@@ -88,6 +104,10 @@ def call_gateway(chain, prompt: str):
     outcome, a good answer or one that cannot be parsed, shows the gateway answered and
     resets the count. The web API runs requests in several threads, so a lock guards the count.
 
+    A call that started before the breaker opened does not change the pause when it finishes.
+    A late success, or a late answer that cannot be parsed, would otherwise end the pause
+    early. The one test call after a pause is the call that can close it.
+
     Args:
         chain: The model call to run, as built by `ask()`.
         prompt: The text to send to the model.
@@ -96,29 +116,60 @@ def call_gateway(chain, prompt: str):
         What the chain returns.
 
     Raises:
-        RuntimeError: While calls are paused.
+        UserFacingError: While calls are paused.
     """
-    global failures_in_a_row, paused_until
+    global paused_until
     with breaker_lock:
         now = time.monotonic()
         if now < paused_until:
-            raise RuntimeError("AI gateway unavailable, try again in a few seconds")
-        if failures_in_a_row >= FAILURES_BEFORE_PAUSE:
+            raise UserFacingError("AI gateway unavailable, try again in a few seconds")
+        is_probe = failures_in_a_row >= FAILURES_BEFORE_PAUSE
+        if is_probe:
             paused_until = now + PAUSE_SECONDS
+        epoch_at_start = breaker_epoch
     try:
         answer = chain.invoke(prompt)
     except GATEWAY_ERRORS:
-        with breaker_lock:
-            failures_in_a_row += 1
-            if failures_in_a_row >= FAILURES_BEFORE_PAUSE:
-                paused_until = time.monotonic() + PAUSE_SECONDS
+        _count_gateway_failure(is_probe, epoch_at_start)
         raise
     except Exception:
-        with breaker_lock:
-            failures_in_a_row = 0
-            paused_until = 0.0
+        _count_gateway_answer(is_probe, epoch_at_start)
         raise
-    with breaker_lock:
-        failures_in_a_row = 0
-        paused_until = 0.0
+    _count_gateway_answer(is_probe, epoch_at_start)
     return answer
+
+
+def _count_gateway_failure(is_probe: bool, epoch_at_start: int) -> None:
+    """Counts one gateway failure, unless this call started before the breaker opened.
+
+    Args:
+        is_probe: True when this is the single test call after a pause.
+        epoch_at_start: The breaker generation when this call started.
+    """
+    global failures_in_a_row, paused_until, breaker_epoch
+    with breaker_lock:
+        if not is_probe and epoch_at_start != breaker_epoch:
+            return
+        failures_in_a_row += 1
+        if failures_in_a_row >= FAILURES_BEFORE_PAUSE:
+            paused_until = time.monotonic() + PAUSE_SECONDS
+            breaker_epoch += 1
+
+
+def _count_gateway_answer(is_probe: bool, epoch_at_start: int) -> None:
+    """Resets the failure streak after the gateway answers.
+
+    The pause is cleared only by the test call after a pause. A call that was already
+    running when the breaker opened leaves the pause alone.
+
+    Args:
+        is_probe: True when this is the single test call after a pause.
+        epoch_at_start: The breaker generation when this call started.
+    """
+    global failures_in_a_row, paused_until
+    with breaker_lock:
+        if not is_probe and epoch_at_start != breaker_epoch:
+            return
+        failures_in_a_row = 0
+        if is_probe:
+            paused_until = 0.0

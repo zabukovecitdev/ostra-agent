@@ -1,3 +1,7 @@
+import ssl
+import threading
+import time
+
 import httpx
 import openai
 import pytest
@@ -5,6 +9,7 @@ from langchain_core.runnables import RunnableLambda
 
 from ostra_agent import llm
 from ostra_agent.config import settings
+from ostra_agent.errors import UserFacingError
 from ostra_agent.models import SearchPlan
 
 
@@ -17,6 +22,7 @@ def closed_breaker(monkeypatch):
     """
     monkeypatch.setattr(llm, "failures_in_a_row", 0)
     monkeypatch.setattr(llm, "paused_until", 0.0)
+    monkeypatch.setattr(llm, "breaker_epoch", 0)
 
 
 def gateway_down(_prompt):
@@ -32,6 +38,12 @@ def test_get_model_uses_the_gateway_settings(monkeypatch):
     assert model.openai_api_key.get_secret_value() == "test-gateway-key"
     assert model.request_timeout == 120
     assert model.max_retries == 1
+    assert model.reasoning_effort == "none"
+    assert model.temperature == 0
+
+
+def test_get_model_can_use_a_higher_temperature():
+    assert llm.get_model(0.8).temperature == 0.8
 
 
 def test_ask_retries_invalid_model_output(fake_model):
@@ -122,6 +134,68 @@ def test_breaker_ignores_errors_that_are_not_the_gateway():
     with pytest.raises(ValueError):
         llm.call_gateway(RunnableLambda(bad_answer), "x")
     assert llm.failures_in_a_row == 0
+
+
+@pytest.mark.parametrize("late", ["success", "parse_error"])
+def test_call_started_before_the_pause_does_not_end_it(late):
+    """A call still running when the breaker opens must not clear the pause."""
+    started = threading.Event()
+    release = threading.Event()
+    late_error = []
+
+    def slow(_prompt):
+        started.set()
+        assert release.wait(5)
+        if late == "parse_error":
+            raise ValueError("cannot parse")
+        return "answer"
+
+    def run():
+        try:
+            llm.call_gateway(RunnableLambda(slow), "early")
+        except ValueError as error:
+            late_error.append(error)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    try:
+        assert started.wait(2)
+        for _ in range(llm.FAILURES_BEFORE_PAUSE):
+            with pytest.raises(openai.APIConnectionError):
+                llm.call_gateway(RunnableLambda(gateway_down), "x")
+        paused = llm.paused_until
+        assert paused > time.monotonic()
+        assert llm.failures_in_a_row == llm.FAILURES_BEFORE_PAUSE
+    finally:
+        release.set()
+        worker.join(5)
+
+    assert not worker.is_alive()
+    if late == "parse_error":
+        assert late_error
+    assert llm.paused_until == paused
+    assert llm.failures_in_a_row == llm.FAILURES_BEFORE_PAUSE
+    with pytest.raises(RuntimeError, match="AI gateway unavailable"):
+        llm.call_gateway(RunnableLambda(lambda _prompt: "later"), "later")
+
+
+def test_ask_explains_a_bad_gateway_certificate(monkeypatch):
+    request = httpx.Request("POST", "https://gateway.example/openai/v1")
+    error = openai.APIConnectionError(request=request)
+    error.__cause__ = ssl.SSLError("CERTIFICATE_VERIFY_FAILED: self-signed certificate")
+
+    def fail(_chain, _prompt):
+        raise error
+
+    monkeypatch.setattr(llm, "call_gateway", fail)
+
+    with pytest.raises(UserFacingError, match="TLS certificate could not be verified") as failure:
+        llm.ask(SearchPlan, "plan-queries", topic="x")
+
+    message = str(failure.value)
+    assert "CERTIFICATE_VERIFY_FAILED" not in message
+    assert "GATEWAY_BASE_URL" in message
+    assert "\n" not in message
 
 
 def test_ask_fills_the_langfuse_prompt(fake_model):

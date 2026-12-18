@@ -9,7 +9,7 @@ os.environ.setdefault("LANGFUSE_SECRET_KEY", "sk-lf-test")
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from ostra_agent import agents, llm
+from ostra_agent import graph, llm
 
 
 class FakeModel:
@@ -46,7 +46,7 @@ def no_langfuse(monkeypatch):
         monkeypatch: The pytest fixture that undoes the change after the test.
     """
     monkeypatch.setattr(llm, "load_prompt", FakePrompt)
-    monkeypatch.setattr(agents, "run_config", lambda run_id: {})
+    monkeypatch.setattr(graph, "run_config", lambda run_id: {})
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ def fake_model(monkeypatch):
 
     def install(answer):
         model = FakeModel(answer)
-        monkeypatch.setattr(llm, "get_model", lambda: model)
+        monkeypatch.setattr(llm, "get_model", lambda temperature=0.0: model)
         return model
 
     return install
