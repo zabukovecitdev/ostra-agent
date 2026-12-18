@@ -19,15 +19,15 @@ import httpx
 from langfuse.api import NotFoundError
 from langfuse.api.core import ApiError
 
-from research_agent.config import settings
-from research_agent.errors import langfuse_connection_failure
-from research_agent.prompts import (
+from ostra_agent.config import settings
+from ostra_agent.errors import langfuse_connection_failure
+from ostra_agent.prompts import (
     PLAN_PROMPT_NAME,
     PROMPT_LABEL,
     RANK_PROMPT_NAME,
     RELATED_TOPICS_PROMPT_NAME,
 )
-from research_agent.tracing import start_langfuse
+from ostra_agent.tracing import start_langfuse
 
 RELATED_TOPICS_TEXT = """You are a learning advisor. The learner's topic: {{topic}}
 

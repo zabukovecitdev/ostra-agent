@@ -1,6 +1,6 @@
 import pytest
 
-from research_agent.config import Settings, load_settings
+from ostra_agent.config import Settings, load_settings
 
 
 @pytest.fixture(autouse=True)

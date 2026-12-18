@@ -4,9 +4,9 @@ import httpx
 from langfuse.api.core import ApiError
 from langfuse.model import TextPromptClient
 
-from research_agent.config import settings
-from research_agent.errors import UserFacingError, langfuse_connection_failure
-from research_agent.tracing import start_langfuse
+from ostra_agent.config import settings
+from ostra_agent.errors import UserFacingError, langfuse_connection_failure
+from ostra_agent.tracing import start_langfuse
 
 RELATED_TOPICS_PROMPT_NAME = "related-topics"
 PLAN_PROMPT_NAME = "plan-queries"

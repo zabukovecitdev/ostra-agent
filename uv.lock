@@ -1468,7 +1468,7 @@ wheels = [
 ]
 
 [[package]]
-name = "research-agent"
+name = "ostra-agent"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

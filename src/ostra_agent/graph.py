@@ -4,10 +4,10 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from research_agent.config import settings
-from research_agent.models import Resource
-from research_agent.nodes import State, expand_topics, plan, rank, run_search, send_to_search
-from research_agent.tracing import run_config
+from ostra_agent.config import settings
+from ostra_agent.models import Resource
+from ostra_agent.nodes import State, expand_topics, plan, rank, run_search, send_to_search
+from ostra_agent.tracing import run_config
 
 
 def research(topic: str, max_links: int = settings.max_links) -> list[Resource]:

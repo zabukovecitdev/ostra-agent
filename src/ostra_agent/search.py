@@ -6,7 +6,7 @@ import httpx
 from ddgs import DDGS
 from pydantic import BaseModel
 
-from research_agent.config import settings
+from ostra_agent.config import settings
 
 log = logging.getLogger(__name__)
 

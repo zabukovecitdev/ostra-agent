@@ -39,17 +39,17 @@ def main() -> int:
     import httpx
     import openai
 
-    from research_agent.config import settings
-    from research_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
-    from research_agent.graph import research
-    from research_agent.tracing import flush
+    from ostra_agent.config import settings
+    from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
+    from ostra_agent.graph import research
+    from ostra_agent.tracing import flush
 
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
         format="%(message)s",
         handlers=[RichHandler(console=Console(stderr=True), rich_tracebacks=True)],
     )
-    logging.getLogger("research_agent").setLevel(logging.INFO)
+    logging.getLogger("ostra_agent").setLevel(logging.INFO)
     if args.model:
         settings.gateway_model = args.model
 

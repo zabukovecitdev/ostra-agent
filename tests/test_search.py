@@ -1,9 +1,9 @@
 import httpx
 import pytest
 
-from research_agent import search
-from research_agent.config import settings
-from research_agent.search import SearchHit
+from ostra_agent import search
+from ostra_agent.config import settings
+from ostra_agent.search import SearchHit
 
 
 def fake_httpx_get(response_status=200, json_body=None, text=None, error=None, seen=None):

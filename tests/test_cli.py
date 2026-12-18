@@ -5,8 +5,8 @@ import sys
 import httpx
 import openai
 
-from research_agent.cli import main
-from research_agent.errors import UserFacingError
+from ostra_agent.cli import main
+from ostra_agent.errors import UserFacingError
 
 
 def test_help_without_config(tmp_path):
@@ -16,7 +16,7 @@ def test_help_without_config(tmp_path):
             del env[name]
 
     result = subprocess.run(
-        [sys.executable, "-m", "research_agent.cli", "--help"],
+        [sys.executable, "-m", "ostra_agent.cli", "--help"],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -32,7 +32,7 @@ def test_help_without_config(tmp_path):
 
 
 def test_model_failure_prints_one_line(monkeypatch, capsys):
-    from research_agent import graph, tracing
+    from ostra_agent import graph, tracing
 
     def fail(topic, max_links):
         raise UserFacingError(
@@ -42,7 +42,7 @@ def test_model_failure_prints_one_line(monkeypatch, capsys):
 
     monkeypatch.setattr(graph, "research", fail)
     monkeypatch.setattr(tracing, "flush", lambda: None)
-    monkeypatch.setattr(sys, "argv", ["research-agent", "rust async"])
+    monkeypatch.setattr(sys, "argv", ["ostra-agent", "rust async"])
 
     assert main() == 1
     error = capsys.readouterr().err
@@ -53,14 +53,14 @@ def test_model_failure_prints_one_line(monkeypatch, capsys):
 
 
 def test_connection_error_from_the_gateway_prints_one_line(monkeypatch, capsys):
-    from research_agent import graph, tracing
+    from ostra_agent import graph, tracing
 
     def fail(topic, max_links):
         raise openai.APIConnectionError(request=httpx.Request("POST", "https://gateway.example/openai/v1"))
 
     monkeypatch.setattr(graph, "research", fail)
     monkeypatch.setattr(tracing, "flush", lambda: None)
-    monkeypatch.setattr(sys, "argv", ["research-agent", "rust"])
+    monkeypatch.setattr(sys, "argv", ["ostra-agent", "rust"])
 
     assert main() == 1
     error = capsys.readouterr().err.strip()

@@ -8,13 +8,13 @@ import uvicorn
 from fastapi import FastAPI, Query
 from fastapi.responses import StreamingResponse
 
-from research_agent.config import settings
-from research_agent.errors import UserFacingError
-from research_agent.graph import new_run_config, research_graph
+from ostra_agent.config import settings
+from ostra_agent.errors import UserFacingError
+from ostra_agent.graph import new_run_config, research_graph
 
 log = logging.getLogger(__name__)
 
-app = FastAPI(title="research-agent", version="0.1.0")
+app = FastAPI(title="ostra-agent", version="0.1.0")
 
 
 @app.get("/research/stream")

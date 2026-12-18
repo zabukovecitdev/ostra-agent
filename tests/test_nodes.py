@@ -1,6 +1,6 @@
-from research_agent.config import settings
-from research_agent.models import RelatedTopics, SearchPlan, Selection
-from research_agent.nodes import (
+from ostra_agent.config import settings
+from ostra_agent.models import RelatedTopics, SearchPlan, Selection
+from ostra_agent.nodes import (
     dedupe,
     expand_topics,
     format_candidates,
@@ -8,7 +8,7 @@ from research_agent.nodes import (
     plan,
     rank,
 )
-from research_agent.search import SearchHit
+from ostra_agent.search import SearchHit
 
 
 def hit(url, title="t"):

@@ -3,7 +3,7 @@
 use_default_settings: true
 
 general:
-  instance_name: research-agent search
+  instance_name: ostra-agent search
   # Wikipedia/Wikidata need a contact URL; set $SEARXNG_CONTACT_URL (see compose.yaml).
 
 server:

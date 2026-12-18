@@ -9,7 +9,7 @@ os.environ.setdefault("LANGFUSE_SECRET_KEY", "sk-lf-test")
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from research_agent import graph, llm
+from ostra_agent import graph, llm
 
 
 class FakeModel:
