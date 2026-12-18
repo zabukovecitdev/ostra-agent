@@ -82,8 +82,8 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
     try:
         start: ResearchInput = {"topic": topic, "max_links": max_links}
         for update in research_graph.stream(start, config=new_run_config(), stream_mode="updates"):
-            for step, output in update.items():
-                output = output or {}
+            for step, step_output in update.items():
+                output = step_output or {}
                 if step == "expand_topics":
                     yield sse("topics", {"related": output.get("related_topics", [])})
                     yield sse("status", {"stage": "planning"})
@@ -102,7 +102,7 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
                     resources = [resource.model_dump() for resource in output["resources"]]
                     yield sse("result", {"resources": resources})
     except UserFacingError as error:
-        log.error("research failed for %r: %s", topic, error)
+        log.error("research failed for %r: %s", topic, error)  # noqa: TRY400 (a known problem, no traceback needed)
         yield sse("error", {"message": str(error)})
     except Exception as error:
         log.exception("research failed for %r", topic)

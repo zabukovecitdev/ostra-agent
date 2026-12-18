@@ -26,6 +26,8 @@ class ResearchInput(TypedDict):
 
 
 class State(TypedDict):
+    """The values the graph steps share. Each step returns the keys it changes."""
+
     topic: str
     max_links: int
     related_topics: list[str]

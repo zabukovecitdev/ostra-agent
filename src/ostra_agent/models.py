@@ -6,6 +6,8 @@ ResourceKind = Literal["documentation", "tutorial", "article", "course", "video"
 
 
 class Resource(BaseModel):
+    """A link the agent returns: what it is and why it is worth reading."""
+
     url: str
     title: str
     kind: ResourceKind
@@ -13,18 +15,26 @@ class Resource(BaseModel):
 
 
 class RelatedTopics(BaseModel):
+    """The model's answer for the related-topics step."""
+
     topics: list[str] = Field(description="Short, specific, searchable topic names.")
 
 
 class SearchPlan(BaseModel):
+    """The model's answer for the plan step: the web searches to run."""
+
     queries: list[str] = Field(description="Distinct web search queries, most useful first.")
 
 
 class Pick(BaseModel):
+    """One candidate the model picked in the rank step."""
+
     index: int = Field(description="Index of the candidate in the list you were given.")
     kind: ResourceKind = Field(description="What sort of resource this is.")
     reason: str = Field(description="One sentence on why it is worth reading.")
 
 
 class Selection(BaseModel):
+    """The model's answer for the rank step: the candidates it picked, best first."""
+
     picks: list[Pick]

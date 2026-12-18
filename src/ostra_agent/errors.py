@@ -2,6 +2,10 @@
 
 import ssl
 from collections.abc import Iterator
+from http import HTTPStatus
+
+# Longer error details are cut to this many characters, so the message stays on one line.
+MAX_DETAIL_LENGTH = 120
 
 
 class UserFacingError(RuntimeError):
@@ -44,9 +48,9 @@ def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacing
         )
     elif _is_timeout(error):
         message = f"The AI gateway at {url} timed out. Check GATEWAY_BASE_URL and GATEWAY_TIMEOUT."
-    elif _status(error) == 401:
+    elif _status(error) == HTTPStatus.UNAUTHORIZED:
         message = "The AI gateway rejected the API key. Check GATEWAY_API_KEY."
-    elif _status(error) == 404:
+    elif _status(error) == HTTPStatus.NOT_FOUND:
         message = f"The AI gateway does not have model {model!r}. Check GATEWAY_MODEL and GATEWAY_BASE_URL."
     elif _status(error) is not None:
         status = _status(error)
@@ -142,6 +146,6 @@ def _short_reason(error: BaseException) -> str:
     for current in _chain(error):
         root = current
     text = str(root).strip().splitlines()[0] if str(root).strip() else ""
-    if len(text) > 120:
-        return text[:117] + "..."
+    if len(text) > MAX_DETAIL_LENGTH:
+        return text[: MAX_DETAIL_LENGTH - 3] + "..."
     return text

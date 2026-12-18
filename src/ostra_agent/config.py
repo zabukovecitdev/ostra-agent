@@ -18,6 +18,8 @@ SearchProvider = Literal["searxng", "duckduckgo"]
 
 
 class Settings(BaseSettings):
+    """All settings, read from the environment or from `.env`."""
+
     model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
     gateway_base_url: HttpUrl = Field(description="OpenAI-compatible URL of the Langfuse AI Gateway, for example https://ai-gateway.example.com/openai/v1")
     gateway_api_key: SecretStr = Field(description="Gateway key the agent sends as a Bearer token")

@@ -134,7 +134,7 @@ def test_breaker_ignores_errors_that_are_not_the_gateway():
     def bad_answer(_prompt):
         raise ValueError("cannot parse")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="cannot parse"):
         llm.call_gateway(RunnableLambda(bad_answer), "x")
     assert llm.failures_in_a_row == 0
 
