@@ -2,6 +2,7 @@ import sys
 from typing import Annotated, Literal
 
 from pydantic import (
+    AliasChoices,
     Field,
     HttpUrl,
     NonNegativeInt,
@@ -22,10 +23,10 @@ class Settings(BaseSettings):
     gateway_api_key: SecretStr = Field(description="Gateway key the agent sends as a Bearer token")
     gateway_model: str = Field("ollama:qwen3.5:9b", description="Model id the gateway knows, as <connection>:<model>")
     gateway_timeout: PositiveFloat = Field(120, description="Seconds to wait for one model answer from the gateway")
-    num_queries: PositiveInt = Field(4, validation_alias="LL_NUM_QUERIES", description="Search queries the model writes")
-    num_related_topics: NonNegativeInt = Field(3, validation_alias="LL_NUM_RELATED_TOPICS", description="Related topics the model suggests, each searched too (0 turns this off)")
-    results_per_query: PositiveInt = Field(8, validation_alias="LL_RESULTS_PER_QUERY", description="Results fetched per query")
-    max_links: PositiveInt = Field(10, validation_alias="LL_MAX_LINKS", description="Links returned")
+    num_queries: PositiveInt = Field(4, validation_alias=AliasChoices("RESEARCH_NUM_QUERIES", "LL_NUM_QUERIES"), description="Search queries the model writes")
+    num_related_topics: NonNegativeInt = Field(3, validation_alias=AliasChoices("RESEARCH_NUM_RELATED_TOPICS", "LL_NUM_RELATED_TOPICS"), description="Related topics the model suggests, each searched too (0 turns this off)")
+    results_per_query: PositiveInt = Field(8, validation_alias=AliasChoices("RESEARCH_RESULTS_PER_QUERY", "LL_RESULTS_PER_QUERY"), description="Results fetched per query")
+    max_links: PositiveInt = Field(10, validation_alias=AliasChoices("RESEARCH_MAX_LINKS", "LL_MAX_LINKS"), description="Links returned")
     search_providers: Annotated[list[SearchProvider], NoDecode] = Field(["searxng", "duckduckgo"], description="Comma-separated search backends, tried in this order")
     searxng_url: HttpUrl | None = Field(None, description="SearXNG base URL (unset skips SearXNG)")
     search_timeout: PositiveFloat = Field(10, description="Seconds to wait for one search request")
@@ -73,16 +74,41 @@ def format_errors(error: ValidationError) -> str:
     Returns:
         The message to show on start.
     """
-    descriptions = {str(field.validation_alias or name).upper(): field.description for name, field in Settings.model_fields.items()}
+    accepted = _env_names()
     lines = ["Invalid configuration (set these in the environment or in .env):"]
     for problem in error.errors():
-        name = str(problem["loc"][0]).upper()
+        raw = str(problem["loc"][0]).upper()
+        name, description = accepted.get(raw, (raw, ""))
         if problem["type"] == "missing":
             lines.append(f"  {name}: required")
         else:
             lines.append(f"  {name}: {problem['msg']} (got {problem['input']!r})")
-        lines.append(f"    {descriptions[name]}")
+        lines.append(f"    {description}")
     return "\n".join(lines)
+
+
+def _env_names() -> dict[str, tuple[str, str | None]]:
+    """Maps every accepted environment name to the name shown in errors, and its description.
+
+    A field may have more than one name. The first is the current one. The rest are old names
+    that still work. Error messages use the current name.
+
+    Returns:
+        Each accepted name, in upper case, mapped to the current name and the field description.
+    """
+    accepted: dict[str, tuple[str, str | None]] = {}
+    for field_name, field in Settings.model_fields.items():
+        alias = field.validation_alias
+        if isinstance(alias, AliasChoices):
+            names = [str(choice).upper() for choice in alias.choices]
+        elif alias:
+            names = [str(alias).upper()]
+        else:
+            names = [field_name.upper()]
+        canonical = names[0]
+        for name in [*names, field_name.upper()]:
+            accepted[name] = (canonical, field.description)
+    return accepted
 
 
 settings = load_settings()
