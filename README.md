@@ -332,3 +332,7 @@ uv run ruff check . && uv run ruff format --check .
 
 Tests replace the model and the web search with small fake functions using pytest's `monkeypatch`,
 so they need neither the gateway, Langfuse nor the network.
+
+The same checks run on GitHub for every pull request and every push to `main`
+(`.github/workflows/tests.yml`): ruff and pytest for the agent, and `npm run lint` and `npm run build`
+for the web page.
