@@ -62,7 +62,7 @@ def fake_model(monkeypatch):
 
     def install(answer):
         model = FakeModel(answer)
-        monkeypatch.setattr(llm, "get_model", lambda: model)
+        monkeypatch.setattr(llm, "get_model", lambda temperature=0.0: model)
         return model
 
     return install

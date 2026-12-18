@@ -23,7 +23,7 @@ breaker_epoch = 0
 breaker_lock = threading.Lock()
 
 
-def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) -> T:
+def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.0, **variables: object) -> T:
     """Fills a Langfuse prompt, sends it to the model through the AI gateway, and parses the answer.
 
     The prompt goes into the call's metadata, so the trace in Langfuse shows which prompt version
@@ -33,6 +33,7 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) ->
     Args:
         schema: The pydantic model the answer must match.
         prompt_name: The prompt's name in Langfuse, for example `prompts.PLAN_PROMPT_NAME`.
+        temperature: How random the answer is. 0 gives the most repeatable answers.
         **variables: The values for the prompt's variables, for example `topic="rust"`.
 
     Returns:
@@ -46,7 +47,7 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) ->
     """
     prompt = load_prompt(prompt_name)
     chain = (
-        get_model()
+        get_model(temperature)
         .with_structured_output(schema)
         .with_retry(
             retry_if_exception_type=BAD_ANSWER_ERRORS,
@@ -65,20 +66,26 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, **variables: object) ->
         ) from error
 
 
-def get_model() -> ChatOpenAI:
+def get_model(temperature: float = 0.0) -> ChatOpenAI:
     """Creates the chat model behind the Langfuse AI Gateway.
 
     The gateway is the only way to reach a model. There is no fallback to another server.
 
+    Args:
+        temperature: How random the answers are. The default 0 makes them as repeatable as possible.
+
     Returns:
-        The chat model, with temperature 0 to make its answers as repeatable as possible.
+        The chat model.
         A call that times out, loses its connection or gets a 5xx answer is retried once.
+        Thinking is turned off (`reasoning_effort="none"`): the agent only needs the JSON
+        answer, and thinking makes every call much slower.
     """
     return ChatOpenAI(
         base_url=str(settings.gateway_base_url),
         api_key=settings.gateway_api_key,
         model=settings.gateway_model,
-        temperature=0,
+        temperature=temperature,
+        reasoning_effort="none",
         timeout=settings.gateway_timeout,
         max_retries=GATEWAY_RETRIES,
         default_headers={"langfuse-tags": "research-agent"},
