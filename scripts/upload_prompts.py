@@ -15,8 +15,8 @@ import sys
 
 from langfuse.api import NotFoundError
 
-from research_agent.prompts import PLAN, PROMPT_LABEL, RANK, RELATED_TOPICS
-from research_agent.tracing import start_langfuse
+from ostra_agent.prompts import PLAN, PROMPT_LABEL, RANK, RELATED_TOPICS
+from ostra_agent.tracing import start_langfuse
 
 RELATED_TOPICS_TEXT = """You are a learning advisor. The learner's topic: {{topic}}
 

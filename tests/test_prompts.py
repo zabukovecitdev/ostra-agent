@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from research_agent import prompts
+from ostra_agent import prompts
 
 
 class FakeLangfuse:

@@ -3,10 +3,10 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from research_agent import nodes
-from research_agent.api import app
-from research_agent.models import Pick, RelatedTopics, SearchPlan, Selection
-from research_agent.search import SearchHit
+from ostra_agent import nodes
+from ostra_agent.api import app
+from ostra_agent.models import Pick, RelatedTopics, SearchPlan, Selection
+from ostra_agent.search import SearchHit
 
 client = TestClient(app)
 

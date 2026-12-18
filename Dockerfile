@@ -40,6 +40,6 @@ EXPOSE 8000
 
 # Numeric UID so Kubernetes `runAsNonRoot` can verify it.
 USER 10001:10001
-ENTRYPOINT ["research-agent"]
-# The HTTP API is the `research-agent-api` entrypoint (see compose.yaml).
+ENTRYPOINT ["ostra-agent"]
+# The HTTP API is the `ostra-agent-api` entrypoint (see compose.yaml).
 CMD ["--help"]

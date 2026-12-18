@@ -6,8 +6,8 @@ from langchain_core.exceptions import OutputParserException
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
-from research_agent.config import settings
-from research_agent.prompts import load_prompt
+from ostra_agent.config import settings
+from ostra_agent.prompts import load_prompt
 
 LLM_ATTEMPTS = 3
 GATEWAY_RETRIES = 1
@@ -72,7 +72,7 @@ def get_model() -> ChatOpenAI:
         temperature=0,
         timeout=settings.gateway_timeout,
         max_retries=GATEWAY_RETRIES,
-        default_headers={"langfuse-tags": "research-agent"},
+        default_headers={"langfuse-tags": "ostra-agent"},
     )
 
 

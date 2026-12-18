@@ -33,7 +33,7 @@ services:
   agent:
     <<: *hardening
     build: .
-    image: research-agent:latest
+    image: ostra-agent:latest
     profiles: [cli]
     environment:
       <<: *agent-env
@@ -42,8 +42,8 @@ services:
   api:
     <<: *hardening
     build: .
-    image: research-agent:latest
-    entrypoint: ["research-agent-api"]
+    image: ostra-agent:latest
+    entrypoint: ["ostra-agent-api"]
     command: ["--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: *agent-env
@@ -85,7 +85,7 @@ services:
   web:
     <<: *hardening
     build: ./web
-    image: research-agent-web:latest
+    image: ostra-agent-web:latest
     depends_on: [api]
     ports:
       - "${WEB_PORT:-8080}:8080"

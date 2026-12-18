@@ -3,9 +3,9 @@ import openai
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from research_agent import llm
-from research_agent.config import settings
-from research_agent.models import SearchPlan
+from ostra_agent import llm
+from ostra_agent.config import settings
+from ostra_agent.models import SearchPlan
 
 
 @pytest.fixture(autouse=True)

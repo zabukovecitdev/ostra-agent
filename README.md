@@ -1,4 +1,4 @@
-# research-agent
+# ostra-agent
 
 A LangGraph agent that uses a model behind your Langfuse AI Gateway to search the web and return a short,
 ranked list of URLs (docs, tutorials, articles, courses) for learning any topic.
@@ -18,7 +18,7 @@ START -> plan -> search (one per query, in parallel) -> rank -> END
 
 ## How the code fits together
 
-Everything is in `src/research_agent/`. Each file only imports from the ones above it in this list,
+Everything is in `src/ostra_agent/`. Each file only imports from the ones above it in this list,
 so reading them in this order works:
 
 | File | What it holds |
@@ -32,7 +32,7 @@ so reading them in this order works:
 | `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, and the rank helpers `dedupe()` and `to_resources()` |
 | `agents.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
-| `cli.py` | The `research-agent` command |
+| `cli.py` | The `ostra-agent` command |
 
 One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
 runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, and returns a list of `Resource`.
@@ -48,14 +48,14 @@ uv sync
 ```bash
 cp .env.example .env                    # then set the GATEWAY_* and LANGFUSE_* values in it
 uv run python scripts/upload_prompts.py # once: puts the prompts into Langfuse
-uv run research-agent "rust async programming"
-uv run research-agent "kubernetes operators" -n 5 --json
+uv run ostra-agent "rust async programming"
+uv run ostra-agent "kubernetes operators" -n 5 --json
 ```
 
 From Python:
 
 ```python
-from research_agent.agents import research
+from ostra_agent.agents import research
 
 for r in research("vector databases"):
     print(r.kind, r.url, r.reason)
@@ -63,12 +63,12 @@ for r in research("vector databases"):
 
 ## HTTP API (streaming)
 
-`research-agent-api` serves the agent over HTTP. Progress is streamed as
+`ostra-agent-api` serves the agent over HTTP. Progress is streamed as
 [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events),
 so a client sees each step as it happens and gets the links at the end.
 
 ```bash
-uv run research-agent-api --host 127.0.0.1 --port 8000
+uv run ostra-agent-api --host 127.0.0.1 --port 8000
 curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
 ```
 
@@ -118,7 +118,7 @@ It runs nginx with the same hardening as the other services.
 
 ## Search
 
-`research_agent/search.py` has one function per backend and one that falls back between them:
+`ostra_agent/search.py` has one function per backend and one that falls back between them:
 
 | Function | What it does |
 | --- | --- |
@@ -160,7 +160,7 @@ a missing or invalid value stops the program with one line per problem.
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |
 | `SEARXNG_SECRET` | required by compose | SearXNG `server.secret_key` |
-| `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `research-agent-api` listens |
+| `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `ostra-agent-api` listens |
 | `LANGFUSE_BASE_URL` | required | Your Langfuse server: prompts come from it, traces go to it |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
 
@@ -247,12 +247,12 @@ Every run of the agent is a trace: the `plan`, `search` and `rank` steps, and ea
 prompt, answer, token counts and timing.
 
 `tracing.run_config(run_id)` creates the Langfuse client from the settings and returns the
-`CallbackHandler`, the run name `research`, and metadata with the session id and the `research-agent` tag. `research()` and the API pass it to
+`CallbackHandler`, the run name `research`, and metadata with the session id and the `ostra-agent` tag. `research()` and the API pass it to
 `research_graph.invoke()` / `research_graph.stream()` as `config=`, and LangGraph hands the handler to every step
-and model call in that run. Each run's id is also its Langfuse session id, and traces are tagged `research-agent`.
+and model call in that run. Each run's id is also its Langfuse session id, and traces are tagged `ostra-agent`.
 The CLI calls `tracing.flush()` before it exits so the last trace is not lost.
 
-The gateway records its own traces of the same model calls, tagged `research-agent` too. Its default "Usage"
+The gateway records its own traces of the same model calls, tagged `ostra-agent` too. Its default "Usage"
 recording mode keeps prompts and answers out of them; the agent's trace has those.
 
 If your Langfuse or gateway uses a certificate from your own CA, the containers need it: mount a bundle with
@@ -271,13 +271,13 @@ GATEWAY_MODEL=ollama:llama3.1:8b docker compose run --rm agent "kubernetes opera
 Or without compose, with the same hardening flags:
 
 ```bash
-docker build -t research-agent .
+docker build -t ostra-agent .
 docker run --rm \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
   --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
   -e GATEWAY_BASE_URL=https://ai-gateway.example.com/openai/v1 -e GATEWAY_API_KEY \
   -e LANGFUSE_BASE_URL=https://langfuse.example.com -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
-  research-agent "rust async programming"
+  ostra-agent "rust async programming"
 ```
 
 Security:

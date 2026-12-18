@@ -1,7 +1,7 @@
 from langfuse import Langfuse, get_client
 from langfuse.langchain import CallbackHandler
 
-from research_agent.config import settings
+from ostra_agent.config import settings
 
 
 def start_langfuse() -> Langfuse:
@@ -37,7 +37,7 @@ def run_config(run_id: str) -> dict:
     return {
         "callbacks": [CallbackHandler(public_key=settings.langfuse_public_key)],
         "run_name": "research",
-        "metadata": {"langfuse_session_id": run_id, "langfuse_tags": ["research-agent"]},
+        "metadata": {"langfuse_session_id": run_id, "langfuse_tags": ["ostra-agent"]},
     }
 
 

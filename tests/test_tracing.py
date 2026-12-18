@@ -1,4 +1,4 @@
-from research_agent import tracing
+from ostra_agent import tracing
 
 
 def test_langfuse_client_uses_the_settings(monkeypatch):

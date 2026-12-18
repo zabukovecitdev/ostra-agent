@@ -5,11 +5,11 @@ from urllib.parse import urlsplit, urlunsplit
 
 from langgraph.types import Send
 
-from research_agent.config import settings
-from research_agent.llm import BAD_ANSWER_ERRORS, ask
-from research_agent.models import RelatedTopics, Resource, SearchPlan, Selection
-from research_agent.prompts import PLAN, RANK, RELATED_TOPICS
-from research_agent.search import SearchHit, search_web
+from ostra_agent.config import settings
+from ostra_agent.llm import BAD_ANSWER_ERRORS, ask
+from ostra_agent.models import RelatedTopics, Resource, SearchPlan, Selection
+from ostra_agent.prompts import PLAN, RANK, RELATED_TOPICS
+from ostra_agent.search import SearchHit, search_web
 
 log = logging.getLogger(__name__)
 

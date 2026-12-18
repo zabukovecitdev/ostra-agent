@@ -6,9 +6,9 @@ import sys
 from rich.console import Console
 from rich.logging import RichHandler
 
-from research_agent.agents import research
-from research_agent.config import settings
-from research_agent.tracing import flush
+from ostra_agent.agents import research
+from ostra_agent.config import settings
+from ostra_agent.tracing import flush
 
 
 def main() -> int:
@@ -35,7 +35,7 @@ def main() -> int:
         format="%(message)s",
         handlers=[RichHandler(console=Console(stderr=True), rich_tracebacks=True)],
     )
-    logging.getLogger("research_agent").setLevel(logging.INFO)
+    logging.getLogger("ostra_agent").setLevel(logging.INFO)
     if args.model:
         settings.gateway_model = args.model
 

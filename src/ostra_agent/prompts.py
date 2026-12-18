@@ -2,7 +2,7 @@ import httpx
 from langfuse.api.core import ApiError
 from langfuse.model import TextPromptClient
 
-from research_agent.tracing import start_langfuse
+from ostra_agent.tracing import start_langfuse
 
 RELATED_TOPICS = "related-topics"
 PLAN = "plan-queries"

@@ -1,5 +1,5 @@
 [project]
-name = "research-agent"
+name = "ostra-agent"
 version = "0.1.0"
 description = "LangGraph agent that uses a model behind an AI gateway to find good articles and docs for learning any topic"
 readme = "README.md"
@@ -19,8 +19,8 @@ dependencies = [
 ]
 
 [project.scripts]
-research-agent = "research_agent.cli:main"
-research-agent-api = "research_agent.api:main"
+ostra-agent = "ostra_agent.cli:main"
+ostra-agent-api = "ostra_agent.api:main"
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]
@@ -43,8 +43,8 @@ line-length = 110
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/research_agent/config.py" = ["E501", "I001"]
+"src/ostra_agent/config.py" = ["E501", "I001"]
 "tests/conftest.py" = ["E402"]
 
 [tool.ruff.format]
-exclude = ["src/research_agent/config.py"]
+exclude = ["src/ostra_agent/config.py"]
