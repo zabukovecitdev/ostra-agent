@@ -1,3 +1,4 @@
+from langchain_core.runnables import RunnableConfig
 from langfuse import Langfuse, get_client
 from langfuse.langchain import CallbackHandler
 
@@ -21,7 +22,7 @@ def start_langfuse() -> Langfuse:
     )
 
 
-def run_config(run_id: str) -> dict:
+def run_config(run_id: str) -> RunnableConfig:
     """Builds the tracing settings for one graph run.
 
     LangGraph gives the Langfuse callback handler to every step and every model call in the

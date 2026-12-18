@@ -2,7 +2,8 @@ import os
 import subprocess
 import sys
 
-import httpx
+# openai uses httpx2 (a fork of httpx), so its errors take httpx2 requests.
+import httpx2
 import openai
 
 from ostra_agent.cli import main
@@ -56,7 +57,7 @@ def test_connection_error_from_the_gateway_prints_one_line(monkeypatch, capsys):
     from ostra_agent import graph, tracing
 
     def fail(topic, max_links):
-        raise openai.APIConnectionError(request=httpx.Request("POST", "https://gateway.example/openai/v1"))
+        raise openai.APIConnectionError(request=httpx2.Request("POST", "https://gateway.example/openai/v1"))
 
     monkeypatch.setattr(graph, "research", fail)
     monkeypatch.setattr(tracing, "flush", lambda: None)
