@@ -32,6 +32,7 @@ def test_get_model_uses_the_gateway_settings(monkeypatch):
     assert model.openai_api_key.get_secret_value() == "test-gateway-key"
     assert model.request_timeout == 120
     assert model.max_retries == 1
+    assert model.reasoning_effort == "none"
 
 
 def test_ask_retries_invalid_model_output(fake_model):

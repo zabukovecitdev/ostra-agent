@@ -64,12 +64,15 @@ def get_model() -> ChatOpenAI:
     Returns:
         The chat model, with temperature 0 to make its answers as repeatable as possible.
         A call that times out, loses its connection or gets a 5xx answer is retried once.
+        Thinking is turned off (`reasoning_effort="none"`): the agent only needs the JSON
+        answer, and thinking makes every call much slower.
     """
     return ChatOpenAI(
         base_url=str(settings.gateway_base_url),
         api_key=settings.gateway_api_key,
         model=settings.gateway_model,
         temperature=0,
+        reasoning_effort="none",
         timeout=settings.gateway_timeout,
         max_retries=GATEWAY_RETRIES,
         default_headers={"langfuse-tags": "research-agent"},
