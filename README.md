@@ -5,15 +5,23 @@ ranked list of URLs (docs, tutorials, articles, courses) for learning any topic.
 
 ## How it works
 
-```
-START -> plan -> search (one per query, in parallel) -> rank -> END
+```mermaid
+flowchart TD
+    START([START]) --> expand_topics
+    expand_topics --> plan
+    plan --> search["search (one per query, in parallel)"]
+    search --> rank
+    rank --> END([END])
 ```
 
-1. **plan**: the model writes a few web search queries for the topic. The plain topic is always searched too.
-2. **search**: each query goes to a self-hosted [SearXNG](https://docs.searxng.org/) first. If SearXNG errors,
+1. **expand_topics**: the model suggests a few related topics to learn alongside this one. Each is searched later.
+   `RESEARCH_NUM_RELATED_TOPICS=0` turns this off.
+2. **plan**: the model writes a few web search queries for the topic. The plain topic, and any related topics,
+   are always searched too.
+3. **search**: each query goes to a self-hosted [SearXNG](https://docs.searxng.org/) first. If SearXNG errors,
    is unreachable or finds nothing, the query falls back to [`ddgs`](https://pypi.org/project/ddgs/)
    (DuckDuckGo-style metasearch, no API key). See [Search](#search).
-3. **rank**: results are de-duplicated, then the model picks the best ones *by index*,
+4. **rank**: results are de-duplicated, then the model picks the best ones *by index*,
    so it can only return URLs that the search actually found.
 
 ## How the code fits together
@@ -23,6 +31,7 @@ so reading them in this order works:
 
 | File | What it holds |
 | --- | --- |
+| `errors.py` | `UserFacingError` and the one-line messages for a gateway or Langfuse connection failure |
 | `config.py` | Validated settings (`pydantic-settings`), read from environment variables and `.env` |
 | `tracing.py` | Langfuse: `start_langfuse()` makes the client, `run_config()` traces a graph run, `flush()` |
 | `prompts.py` | The names of the prompts in Langfuse, and `load_prompt()` which fetches one |
@@ -30,7 +39,7 @@ so reading them in this order works:
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `models.py` | The pydantic shapes: `Resource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
 | `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, and the rank helpers `dedupe()` and `to_resources()` |
-| `agents.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
+| `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `research-agent` command |
 
@@ -47,7 +56,7 @@ uv sync
 
 ```bash
 cp .env.example .env                    # then set the GATEWAY_* and LANGFUSE_* values in it
-uv run python scripts/upload_prompts.py # once: puts the prompts into Langfuse
+uv run python scripts/upload_prompts.py # once, on the host: the script is not in the Docker image
 uv run research-agent "rust async programming"
 uv run research-agent "kubernetes operators" -n 5 --json
 ```
@@ -55,7 +64,7 @@ uv run research-agent "kubernetes operators" -n 5 --json
 From Python:
 
 ```python
-from research_agent.agents import research
+from research_agent.graph import research
 
 for r in research("vector databases"):
     print(r.kind, r.url, r.reason)
@@ -72,11 +81,13 @@ uv run research-agent-api --host 127.0.0.1 --port 8000
 curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
 ```
 
-`GET /research/stream` takes `topic` (required) and `max_links` (1 to 50, default `$LL_MAX_LINKS`).
+`GET /research/stream` takes `topic` (required) and `max_links` (1 to 50, default `$RESEARCH_MAX_LINKS`).
 Events arrive in this order:
 
 | Event | Data |
 | --- | --- |
+| `status` | `{"stage": "exploring"}` |
+| `topics` | `{"related": ["tokio", ...]}` |
 | `status` | `{"stage": "planning"}` |
 | `plan` | `{"queries": ["rust async", ...]}` |
 | `status` | `{"stage": "searching"}` |
@@ -128,7 +139,7 @@ It runs nginx with the same hardening as the other services.
 
 The fallback is per query: a SearXNG error or empty result only sends that query to DuckDuckGo.
 Without `SEARXNG_URL` (for example a local `uv run` without Docker) SearXNG is skipped and DuckDuckGo is used.
-To add a backend, write one more function and add it to `PROVIDERS` in `search.py`.
+To add a backend, see [Extending](#extending).
 
 With Docker, compose runs SearXNG as the `searxng` service with [`searxng/settings.yml`](searxng/settings.yml)
 (JSON API on, rate limiter off). It publishes no port, so only the agent containers reach it.
@@ -152,10 +163,10 @@ a missing or invalid value stops the program with one line per problem.
 | `GATEWAY_API_KEY` | required | Gateway key, sent as a `Bearer` token |
 | `GATEWAY_MODEL` | `ollama:qwen3.5:9b` | Model id on the gateway, as `<connection>:<model>` |
 | `GATEWAY_TIMEOUT` | `120` | Seconds to wait for one model answer |
-| `LL_NUM_QUERIES` | `4` | Search queries the model writes |
-| `LL_NUM_RELATED_TOPICS` | `3` | Related topics the model suggests; each is searched too (`0` turns this off) |
-| `LL_RESULTS_PER_QUERY` | `8` | Results fetched per query |
-| `LL_MAX_LINKS` | `10` | Links returned |
+| `RESEARCH_NUM_QUERIES` | `4` | Search queries the model writes |
+| `RESEARCH_NUM_RELATED_TOPICS` | `3` | Related topics the model suggests; each is searched too (`0` turns this off) |
+| `RESEARCH_RESULTS_PER_QUERY` | `8` | Results fetched per query |
+| `RESEARCH_MAX_LINKS` | `10` | Links returned |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |
@@ -165,6 +176,8 @@ a missing or invalid value stops the program with one line per problem.
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
 
 All of these can go in `.env`; [`.env.example`](.env.example) lists them.
+`LL_NUM_QUERIES`, `LL_NUM_RELATED_TOPICS`, `LL_RESULTS_PER_QUERY` and `LL_MAX_LINKS` are the old names
+of the `RESEARCH_*` settings. They still work.
 
 ## The AI gateway
 
@@ -191,6 +204,8 @@ curl "$GATEWAY_BASE_URL/chat/completions" \
 
 When the gateway fails:
 
+- The CLI prints one line and exits with status 1. A certificate that cannot be verified names
+  `GATEWAY_BASE_URL` instead of a traceback. The API sends that same line as the error event.
 - Each call waits at most `GATEWAY_TIMEOUT` seconds, and a call that times out, loses its connection or
   gets a 429 or 5xx answer is retried once.
 - After 3 such failures in a row, a circuit breaker (`call_gateway()` in `llm.py`) stops calling the gateway
@@ -220,7 +235,8 @@ The agent uses three text prompts, each in the version labelled `production`:
 | `plan-queries` | `plan` | `{{topic}}`, `{{k}}` (how many queries) |
 | `rank-results` | `rank` | `{{topic}}`, `{{candidates}}` (the numbered search results), `{{k}}` (how many links) |
 
-To create them, run once:
+To create them, run this once on the host. The script is not in the Docker image, so
+`docker compose run` cannot run it:
 
 ```bash
 uv run python scripts/upload_prompts.py
@@ -237,14 +253,15 @@ variables above. If you rename or remove a variable in the UI, the agent does no
 `ask()` in `llm.py` fetches a prompt with `load_prompt()`, fills its variables with `prompt.compile(...)`,
 and puts the prompt into the model call's metadata, so each trace shows which prompt version produced it.
 The prompts live only in Langfuse: there is no copy in the code to fall back to. If Langfuse can't be
-reached, or a prompt is missing, the run fails with "Langfuse prompt '...' unavailable". The Langfuse
-package keeps a fetched prompt for 60 seconds, and if fetching again fails it keeps using the copy it
-already has.
+reached, the run stops with one line that says to check `LANGFUSE_BASE_URL` (a bad certificate says the
+certificate could not be verified). A missing prompt fails with `Langfuse prompt '...' unavailable`.
+The Langfuse package keeps a fetched prompt for 60 seconds, and if fetching again fails it keeps using
+the copy it already has.
 
 ### Tracing
 
-Every run of the agent is a trace: the `plan`, `search` and `rank` steps, and each model call with its
-prompt, answer, token counts and timing.
+Every run of the agent is a trace: the `expand_topics`, `plan`, `search` and `rank` steps, and each model
+call with its prompt, answer, token counts and timing.
 
 `tracing.run_config(run_id)` creates the Langfuse client from the settings and returns the
 `CallbackHandler`, the run name `research`, and metadata with the session id and the `research-agent` tag. `research()` and the API pass it to
@@ -290,6 +307,21 @@ Security:
 - **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
   This is a runtime setting, so use `compose.yaml` or the flags above (in Kubernetes: `readOnlyRootFilesystem: true`,
   `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).
+
+## Extending
+
+The graph is `build_research_agent()` in `graph.py`. The steps are functions in `nodes.py`.
+
+- **A node.** Write a function that reads `State` and returns the keys it changes. Register it in
+  `build_research_agent()` with `add_node`, then connect it with `add_edge` or `add_conditional_edges`,
+  the same way `expand_topics` and `search` are wired.
+- **A prompt.** Add a `*_PROMPT_NAME` constant in `prompts.py` and the starting text in
+  `scripts/upload_prompts.py`. From the node, call `ask(Schema, that_name, ...)`. Upload it with the
+  script on the host, then edit later versions in the Langfuse UI. The agent loads the version
+  labelled `production`.
+- **A search backend.** Add a function in `search.py`, next to `search_searxng`, that takes a query
+  and `max_results` and returns `list[SearchHit]`. Register it in `PROVIDERS` and add its name to
+  `SearchProvider` in `config.py`. `search_web` tries the names in `SEARCH_PROVIDERS`, in order.
 
 ## Development
 

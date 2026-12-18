@@ -1,6 +1,7 @@
 """Uploads the agent's starting prompts to Langfuse, labelled `production`.
 
-Run it once, after setting the LANGFUSE_* values in .env:
+Run it once on the host, after setting the LANGFUSE_* values in .env. The script is not in
+the Docker image, so `docker compose run` cannot run it:
 
     uv run python scripts/upload_prompts.py
 
@@ -11,11 +12,21 @@ to it, which replaces your edits:
     uv run python scripts/upload_prompts.py --force
 """
 
+import ssl
 import sys
 
+import httpx
 from langfuse.api import NotFoundError
+from langfuse.api.core import ApiError
 
-from research_agent.prompts import PLAN, PROMPT_LABEL, RANK, RELATED_TOPICS
+from research_agent.config import settings
+from research_agent.errors import langfuse_connection_failure
+from research_agent.prompts import (
+    PLAN_PROMPT_NAME,
+    PROMPT_LABEL,
+    RANK_PROMPT_NAME,
+    RELATED_TOPICS_PROMPT_NAME,
+)
 from research_agent.tracing import start_langfuse
 
 RELATED_TOPICS_TEXT = """You are a learning advisor. The learner's topic: {{topic}}
@@ -70,15 +81,51 @@ Order them best first, and refer to each one only by its index."""
 
 
 def main() -> None:
-    """Creates the three prompts in Langfuse and marks them for production."""
-    force = "--force" in sys.argv
+    """Creates the three prompts in Langfuse and marks them for production.
+
+    A wrong Langfuse URL prints one line and exits with status 1. Run this on the host:
+    the script is not in the Docker image.
+    """
+    try:
+        upload("--force" in sys.argv)
+    except (ApiError, httpx.HTTPError, ssl.SSLError) as error:
+        print(upload_error(error), file=sys.stderr)
+        sys.exit(1)
+
+
+def upload(force: bool) -> None:
+    """Uploads the three starting prompts, skipping ones Langfuse already has.
+
+    Args:
+        force: When True, upload again and move the `production` label.
+    """
     langfuse = start_langfuse()
-    for name, text in [(RELATED_TOPICS, RELATED_TOPICS_TEXT), (PLAN, PLAN_TEXT), (RANK, RANK_TEXT)]:
+    prompts = [
+        (RELATED_TOPICS_PROMPT_NAME, RELATED_TOPICS_TEXT),
+        (PLAN_PROMPT_NAME, PLAN_TEXT),
+        (RANK_PROMPT_NAME, RANK_TEXT),
+    ]
+    for name, text in prompts:
         if not force and prompt_exists(langfuse, name):
             print(f"{name}: already in Langfuse, skipped (use --force to replace it)")
             continue
         prompt = langfuse.create_prompt(name=name, prompt=text, labels=[PROMPT_LABEL], type="text")
         print(f"{name}: version {prompt.version}")
+
+
+def upload_error(error: BaseException) -> str:
+    """Writes a Langfuse upload failure as one line.
+
+    Args:
+        error: The error from the Langfuse client.
+
+    Returns:
+        The message to print.
+    """
+    url = str(settings.langfuse_base_url).rstrip("/")
+    if isinstance(error, (httpx.HTTPError, ssl.SSLError)):
+        return str(langfuse_connection_failure(error, url=url, action="upload the prompts"))
+    return f"Langfuse rejected the prompt upload: {error}"
 
 
 def prompt_exists(langfuse, name: str) -> bool:

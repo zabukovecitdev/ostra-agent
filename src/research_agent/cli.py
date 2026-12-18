@@ -6,10 +6,6 @@ import sys
 from rich.console import Console
 from rich.logging import RichHandler
 
-from research_agent.agents import research
-from research_agent.config import settings
-from research_agent.tracing import flush
-
 
 def main() -> int:
     """Runs the research agent from the command line and prints the links.
@@ -17,18 +13,36 @@ def main() -> int:
     Logs go to stderr, so the JSON output on stdout stays valid. The agent's own progress
     shows by default. The `-v` flag also shows the logs of the libraries.
 
+    Settings are loaded after the arguments are parsed, so `--help` works without a
+    configured environment. A gateway or Langfuse failure prints one line and returns 1.
+
     Returns:
-        The exit code: 0 when the agent finds links or `--json` is set, 1 when it finds none.
+        The exit code: 0 when the agent finds links or `--json` is set, 1 when it finds none
+        or a model or connection call fails.
     """
     parser = argparse.ArgumentParser(description="Find good articles and docs for learning a topic.")
     parser.add_argument("topic", help="What you want to learn about")
     parser.add_argument("--model", help="Model id on the AI gateway (default: $GATEWAY_MODEL)")
     parser.add_argument(
-        "-n", "--max-links", type=int, default=settings.max_links, help="How many links to return"
+        "-n",
+        "--max-links",
+        type=int,
+        default=None,
+        help="How many links to return (default: $RESEARCH_MAX_LINKS)",
     )
     parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+
+    import ssl
+
+    import httpx
+    import openai
+
+    from research_agent.config import settings
+    from research_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
+    from research_agent.graph import research
+    from research_agent.tracing import flush
 
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
@@ -39,8 +53,29 @@ def main() -> int:
     if args.model:
         settings.gateway_model = args.model
 
-    resources = research(args.topic, args.max_links)
-    flush()
+    max_links = settings.max_links if args.max_links is None else args.max_links
+    try:
+        resources = research(args.topic, max_links)
+        flush()
+    except UserFacingError as error:
+        print(error, file=sys.stderr)
+        return 1
+    except openai.APIError as error:
+        message = gateway_failure(
+            error,
+            url=str(settings.gateway_base_url).rstrip("/"),
+            model=settings.gateway_model,
+        )
+        print(message, file=sys.stderr)
+        return 1
+    except (httpx.HTTPError, ssl.SSLError) as error:
+        print(
+            langfuse_connection_failure(
+                error, url=str(settings.langfuse_base_url).rstrip("/"), action="finish the run"
+            ),
+            file=sys.stderr,
+        )
+        return 1
 
     if args.json:
         json.dump([resource.model_dump() for resource in resources], sys.stdout, indent=2)

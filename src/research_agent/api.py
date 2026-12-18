@@ -2,13 +2,15 @@ import argparse
 import json
 import logging
 import os
+from collections.abc import Iterator
 
 import uvicorn
 from fastapi import FastAPI, Query
 from fastapi.responses import StreamingResponse
 
-from research_agent.agents import new_run_config, research_graph
 from research_agent.config import settings
+from research_agent.errors import UserFacingError
+from research_agent.graph import new_run_config, research_graph
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +61,7 @@ def main() -> None:
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=False)
 
 
-def research_events(topic: str, max_links: int):
+def research_events(topic: str, max_links: int) -> Iterator[str]:
     """Runs the agent and yields one event as soon as each step finishes.
 
     When a step fails, the generator sends an error event, so the browser gets a message
@@ -97,6 +99,9 @@ def research_events(topic: str, max_links: int):
                 elif step == "rank":
                     resources = [resource.model_dump() for resource in output["resources"]]
                     yield sse("result", {"resources": resources})
+    except UserFacingError as error:
+        log.error("research failed for %r: %s", topic, error)
+        yield sse("error", {"message": str(error)})
     except Exception as error:
         log.exception("research failed for %r", topic)
         yield sse("error", {"message": f"{type(error).__name__}: {error}"})
