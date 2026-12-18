@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   python:
-    name: Python (ruff + pytest)
+    name: Python (ruff + mypy + pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,7 +33,9 @@ jobs:
         run: uv run ruff check .
       - name: Check formatting
         run: uv run ruff format --check .
-      - name: Tests
+      - name: Type check
+        run: uv run mypy
+      - name: Tests (fails below the coverage minimum in pyproject.toml)
         run: uv run pytest
 
   web:

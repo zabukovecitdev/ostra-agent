@@ -38,6 +38,8 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Every run measures test coverage. See [tool.coverage.report] for the minimum.
+addopts = "--cov --cov-report=term"
 
 [tool.ruff]
 line-length = 110
@@ -110,3 +112,13 @@ disallow_untyped_calls = false
 check_untyped_defs = true
 # Tests pass partial graph states and compare against fakes on purpose.
 disable_error_code = ["typeddict-item", "comparison-overlap"]
+
+[tool.coverage.run]
+source = ["ostra_agent"]
+branch = true
+
+[tool.coverage.report]
+# CI fails when test coverage drops below this. Raise it as more tests are added.
+fail_under = 90
+show_missing = true
+skip_covered = true
