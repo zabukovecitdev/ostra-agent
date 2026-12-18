@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from collections.abc import Iterator
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Query
@@ -11,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from ostra_agent.config import settings
 from ostra_agent.errors import UserFacingError
 from ostra_agent.graph import new_run_config, research_graph
+from ostra_agent.nodes import ResearchInput
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +45,7 @@ def research_stream(
 
 
 @app.get("/healthz")
-def healthz() -> dict:
+def healthz() -> dict[str, str]:
     """Tells a health check that the API runs.
 
     Returns:
@@ -78,8 +80,8 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
     total = 0
     done = 0
     try:
-        state = {"topic": topic, "max_links": max_links}
-        for update in research_graph.stream(state, config=new_run_config(), stream_mode="updates"):
+        start: ResearchInput = {"topic": topic, "max_links": max_links}
+        for update in research_graph.stream(start, config=new_run_config(), stream_mode="updates"):
             for step, output in update.items():
                 output = output or {}
                 if step == "expand_topics":
@@ -108,7 +110,7 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
     yield sse("done", {})
 
 
-def sse(event: str, data: dict) -> str:
+def sse(event: str, data: dict[str, Any]) -> str:
     """Formats one Server-Sent Event.
 
     Args:

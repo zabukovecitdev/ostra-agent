@@ -1,6 +1,6 @@
 import logging
 import operator
-from typing import Annotated, TypedDict
+from typing import Annotated, Any, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
 from langgraph.types import Send
@@ -16,6 +16,13 @@ log = logging.getLogger(__name__)
 # Related topics should be varied, so this step lets the model be more creative.
 # The other steps use temperature 0 for repeatable answers.
 RELATED_TOPICS_TEMPERATURE = 0.8
+
+
+class ResearchInput(TypedDict):
+    """What a run starts with: the topic and how many links to return."""
+
+    topic: str
+    max_links: int
 
 
 class State(TypedDict):
@@ -37,7 +44,7 @@ class SearchTask(TypedDict):
     query: str
 
 
-def expand_topics(state: State) -> dict:
+def expand_topics(state: State) -> dict[str, Any]:
     """Asks the model for topics to learn together with the topic of the user.
 
     Related topics are optional. When the model's answer cannot be parsed, the step logs a
@@ -69,7 +76,7 @@ def expand_topics(state: State) -> dict:
     return {"related_topics": related[:k]}
 
 
-def plan(state: State) -> dict:
+def plan(state: State) -> dict[str, Any]:
     """Asks the model which web searches to run.
 
     The plan always includes the plain topic, in case the model's queries are wrong,
@@ -101,21 +108,21 @@ def send_to_search(state: State) -> list[Send]:
     return [Send("search", {"query": query}) for query in state["queries"]]
 
 
-def run_search(task: SearchTask) -> dict:
+def run_search(state: SearchTask) -> dict[str, Any]:
     """Searches the web for one query.
 
     Args:
-        task: The input from `send_to_search`, with the key `query`.
+        state: The input from `send_to_search`, with the key `query`.
 
     Returns:
         The update for `hits` and `searched`. LangGraph adds them to the values of the other searches.
     """
-    query = task["query"]
+    query = state["query"]
     hits = search_web(query, settings.results_per_query)
     return {"hits": hits, "searched": [query]}
 
 
-def rank(state: State) -> dict:
+def rank(state: State) -> dict[str, Any]:
     """Asks the model to pick the best search results.
 
     Args:

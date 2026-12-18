@@ -16,6 +16,7 @@ import ssl
 import sys
 
 import httpx
+from langfuse import Langfuse
 from langfuse.api import NotFoundError
 from langfuse.api.core import ApiError
 
@@ -128,7 +129,7 @@ def upload_error(error: BaseException) -> str:
     return f"Langfuse rejected the prompt upload: {error}"
 
 
-def prompt_exists(langfuse, name: str) -> bool:
+def prompt_exists(langfuse: Langfuse, name: str) -> bool:
     """Tells if Langfuse already has a prompt with this name.
 
     Args:

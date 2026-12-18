@@ -35,7 +35,7 @@ def fake_httpx_get(response_status=200, json_body=None, text=None, error=None, s
 
 def test_searxng_queries_json_api_and_maps_results(monkeypatch):
     monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080/")
-    seen = {}
+    seen: dict[str, object] = {}
     body = {
         "results": [
             {"url": "https://a.com", "title": "A", "content": "about a"},
@@ -80,7 +80,7 @@ def test_searxng_failures_raise(monkeypatch, fake):
 
 
 class FakeDDGS:
-    rows = []
+    rows: list[dict[str, str]] = []
 
     def __init__(self, timeout=None):
         pass

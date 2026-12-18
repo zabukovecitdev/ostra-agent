@@ -29,7 +29,10 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
 ]
 
@@ -48,3 +51,18 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.format]
 exclude = ["src/ostra_agent/config.py"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "scripts", "tests"]
+
+[[tool.mypy.overrides]]
+# Tests may leave out type hints on the test functions themselves, but the code inside is still checked.
+module = ["conftest", "test_api", "test_cli", "test_config", "test_graph", "test_llm", "test_nodes", "test_prompts", "test_search", "test_tracing"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+check_untyped_defs = true
+# Tests pass partial graph states and compare against fakes on purpose.
+disable_error_code = ["typeddict-item", "comparison-overlap"]
