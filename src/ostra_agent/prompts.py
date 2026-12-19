@@ -57,17 +57,19 @@ def langfuse_api_failure(error: ApiError, name: str) -> UserFacingError:
     Returns:
         The error to show to the user, without the raw answer from Langfuse.
     """
-    if error.status_code in (401, 403):
+    status = error.status_code
+    if status in (401, 403):
         return UserFacingError(
             "Langfuse rejected the API keys. Check LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.",
             "langfuse_auth",
         )
-    if error.status_code == 404:
+    if status == 404:
         return UserFacingError(
             f"Langfuse has no prompt {name!r} labelled {PROMPT_LABEL!r}. Run scripts/upload_prompts.py.",
             "langfuse_prompt_missing",
         )
+    status_text = f"HTTP {status}" if isinstance(status, int) else "an error"
     return UserFacingError(
-        f"Langfuse could not send prompt {name!r} (HTTP {error.status_code}). Check LANGFUSE_BASE_URL.",
+        f"Langfuse could not send prompt {name!r} ({status_text}). Check LANGFUSE_BASE_URL.",
         "langfuse_error",
     )

@@ -2,6 +2,7 @@ import { plural, type Messages } from './types'
 
 export const de: Messages = {
   pageTitle: 'Recherche',
+  pageDescription: 'Finde die besten Artikel und Dokumentationen, um jedes Thema zu lernen.',
   topicLabel: 'Thema',
   placeholder: 'Was möchtest du lernen?',
   search: 'Suchen',
@@ -33,6 +34,8 @@ export const de: Messages = {
   },
   somethingWentWrong: 'Etwas ist schiefgelaufen.',
   closeToast: 'Schließen',
+  notificationsLabel: 'Benachrichtigungen',
+  opensInNewTab: 'Öffnet in einem neuen Tab',
   errors: {
     gateway_auth: {
       title: 'Das KI-Gateway hat den API-Schlüssel abgelehnt',

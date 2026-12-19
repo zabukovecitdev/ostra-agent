@@ -102,7 +102,7 @@ text in the reader's language. The `message` is the same English line the CLI pr
 
 | Code | Meaning |
 | --- | --- |
-| `gateway_auth` | The AI gateway rejected `GATEWAY_API_KEY` |
+| `gateway_auth` | The AI gateway rejected `GATEWAY_API_KEY` (HTTP 401 or 403) |
 | `gateway_model` | The gateway does not know `GATEWAY_MODEL` |
 | `gateway_unreachable` | The gateway could not be reached, timed out, failed its TLS check or answered with an error |
 | `gateway_paused` | Calls are paused after several gateway failures in a row |
@@ -143,9 +143,10 @@ When a run fails, the page shows a toast with what went wrong and which setting 
 Every text on the page, the toasts included, lives in `web/src/i18n/`, one file per language
 (`en.ts`, `es.ts`, `de.ts`, `sl.ts`). Texts with a number are small functions that use
 `plural()`, so each language gets its own plural forms. The page picks the
-browser's language and falls back to English; `?lang=sl` in the address forces one. To add a
-language, copy `en.ts`, translate it and add it to `catalogs` in `index.ts`. TypeScript fails the
-build when a language file misses a text.
+browser's language and falls back to English; `?lang=sl` in the address forces one.
+Regional tags such as `de-AT` and `es-MX` use the matching language. An unknown `?lang=`
+falls back to English. To add a language, copy `en.ts`, translate it and add it to
+`catalogs` in `locale.ts`. TypeScript fails the build when a language file misses a text.
 
 With Docker, `docker compose up -d web` serves the built app on http://localhost:8080
 (`WEB_PORT` to change) and proxies `/research` to the `api` service, so no CORS setup is needed.
@@ -352,6 +353,7 @@ The graph is `build_research_agent()` in `graph.py`. The steps are functions in 
 ```bash
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
+cd web && npm test && npm run build && npm run lint
 ```
 
 Tests replace the model and the web search with small fake functions using pytest's `monkeypatch`,

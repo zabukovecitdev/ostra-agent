@@ -2,6 +2,7 @@ import { plural, type Messages } from './types'
 
 export const es: Messages = {
   pageTitle: 'Investigación',
+  pageDescription: 'Encuentra los mejores artículos y documentación para aprender cualquier tema.',
   topicLabel: 'Tema',
   placeholder: '¿Qué quieres aprender?',
   search: 'Buscar',
@@ -34,6 +35,8 @@ export const es: Messages = {
   },
   somethingWentWrong: 'Algo salió mal.',
   closeToast: 'Cerrar',
+  notificationsLabel: 'Notificaciones',
+  opensInNewTab: 'Se abre en una pestaña nueva',
   errors: {
     gateway_auth: {
       title: 'La pasarela de IA rechazó la clave de API',

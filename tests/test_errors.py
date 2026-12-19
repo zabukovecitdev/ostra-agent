@@ -16,6 +16,7 @@ class HttpError(Exception):
     ("error", "code"),
     [
         (HttpError(401), "gateway_auth"),
+        (HttpError(403), "gateway_auth"),
         (HttpError(404), "gateway_model"),
         (HttpError(502), "gateway_unreachable"),
         (httpx.ConnectError("connection refused"), "gateway_unreachable"),

@@ -6,7 +6,7 @@ import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
-import { t } from '@/i18n'
+import { kindLabel, t } from '@/i18n'
 import { useResearch, type Resource, type ResearchState, type Stage, type Step } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
@@ -19,7 +19,10 @@ export default function App() {
   // A failed run shows a toast that says what went wrong and what to check.
   // The fixed id keeps one toast on screen, even when the error repeats.
   useEffect(() => {
-    if (state.phase !== 'error') return
+    if (state.phase !== 'error') {
+      toast.dismiss('research-error')
+      return
+    }
     const { title, description } = t.errors[state.code]
     toast.error(title, { id: 'research-error', description, duration: 10_000 })
   }, [state])
@@ -44,7 +47,10 @@ export default function App() {
             {t.topicLabel}
           </label>
           <div className="relative w-full">
-            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2" />
+            <Search
+              aria-hidden
+              className="text-muted-foreground pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2"
+            />
             <Input
               id="topic"
               autoFocus
@@ -80,7 +86,11 @@ export default function App() {
 
         {!idle && <Progress key={state.topic} state={state} />}
       </div>
-      <Toaster closeButton toastOptions={{ closeButtonAriaLabel: t.closeToast }} />
+      <Toaster
+        closeButton
+        containerAriaLabel={t.notificationsLabel}
+        toastOptions={{ closeButtonAriaLabel: t.closeToast }}
+      />
     </main>
   )
 }
@@ -105,9 +115,10 @@ function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> 
 
       {state.phase === 'error' && (
         <div className="fade-up text-muted-foreground mt-8 flex items-start gap-3 text-sm">
-          <CircleAlert className="text-destructive mt-0.5 size-4 shrink-0" />
+          <CircleAlert className="text-destructive mt-0.5 size-4 shrink-0" aria-hidden />
           <p>
-            <span className="text-foreground font-medium">{t.somethingWentWrong}</span> {t.errors[state.code].title}.
+            <span className="text-foreground font-medium">{t.somethingWentWrong}</span> {t.errors[state.code].title}.{' '}
+            {t.errors[state.code].description}
           </p>
         </div>
       )}
@@ -144,7 +155,7 @@ function Steps({ steps, compact }: { steps: Step[]; compact: boolean }) {
         <li key={step.id} className="fade-up text-muted-foreground text-sm">
           <div className="flex items-center gap-3">
             <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
-              <Check className="size-3" strokeWidth={2.5} />
+              <Check className="size-3" strokeWidth={2.5} aria-hidden />
             </span>
             <span className="truncate">{step.label}</span>
             {step.detail && (
@@ -181,14 +192,18 @@ function Results({ resources }: { resources: Resource[] }) {
               <span className="group-hover:underline group-hover:decoration-foreground/30 underline-offset-4">
                 {r.title || r.url}
               </span>
-              <ArrowUpRight className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+              <ArrowUpRight
+                aria-hidden
+                className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+              />
+              <span className="sr-only">{t.opensInNewTab}</span>
             </span>
             <span className="text-muted-foreground flex items-center gap-2 text-xs">
               <span className="truncate">{hostname(r.url)}</span>
               {r.kind && r.kind !== 'other' && (
                 <>
                   <span aria-hidden>·</span>
-                  <span className="shrink-0">{t.kinds[r.kind] ?? r.kind}</span>
+                  <span className="shrink-0">{kindLabel(t.kinds, r.kind)}</span>
                 </>
               )}
             </span>

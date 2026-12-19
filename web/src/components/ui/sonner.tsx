@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 
+import { t } from '@/i18n'
+
 /** The toast area, styled with the page's own colours. Follows the system light or dark mode. */
 export function Toaster({ toastOptions, ...props }: ToasterProps) {
   return (
@@ -8,6 +10,7 @@ export function Toaster({ toastOptions, ...props }: ToasterProps) {
       theme="system"
       position="bottom-center"
       className="toaster group"
+      containerAriaLabel={t.notificationsLabel}
       style={
         {
           '--normal-bg': 'var(--popover)',

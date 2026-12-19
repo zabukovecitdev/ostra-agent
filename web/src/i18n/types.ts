@@ -29,6 +29,7 @@ export type ResourceKind = 'documentation' | 'tutorial' | 'article' | 'course' |
  */
 export type Messages = {
   pageTitle: string
+  pageDescription: string
   topicLabel: string
   placeholder: string
   search: string
@@ -52,7 +53,19 @@ export type Messages = {
   kinds: Record<ResourceKind, string>
   somethingWentWrong: string
   closeToast: string
+  notificationsLabel: string
+  opensInNewTab: string
   errors: Record<ErrorCode, { title: string; description: string }>
+}
+
+/** Turns any code, including one this page does not know yet, into a known one. */
+export function toErrorCode(code: unknown): ErrorCode {
+  return errorCodes.includes(code as ErrorCode) ? (code as ErrorCode) : 'error'
+}
+
+/** The translated name of a link kind. Unknown kinds use the "other" label. */
+export function kindLabel(kinds: Record<ResourceKind, string>, kind: string): string {
+  return Object.hasOwn(kinds, kind) ? kinds[kind as ResourceKind] : kinds.other
 }
 
 /** The plural forms of one text. `{n}` is replaced by the number. `other` is required. */

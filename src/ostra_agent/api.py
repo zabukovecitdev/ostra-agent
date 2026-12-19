@@ -2,14 +2,17 @@ import argparse
 import json
 import logging
 import os
+import ssl
 from collections.abc import Iterator
 
+import httpx
+import openai
 import uvicorn
 from fastapi import FastAPI, Query
 from fastapi.responses import StreamingResponse
 
 from ostra_agent.config import settings
-from ostra_agent.errors import UserFacingError
+from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
 from ostra_agent.graph import new_run_config, research_graph
 
 log = logging.getLogger(__name__)
@@ -66,8 +69,9 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
 
     When a step fails, the generator sends an error event, so the browser gets a message
     and the stream does not stop without one. The event carries a `code`, so the page can
-    show the message in the reader's language. An unexpected error sends only `internal`
-    and a generic message: the details go to the log, not to the browser.
+    show the message in the reader's language. Gateway and Langfuse failures keep their
+    own codes. An unexpected error sends only `internal` and a generic message: the
+    details go to the log, not to the browser.
 
     Args:
         topic: What the user wants to learn about.
@@ -104,6 +108,22 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
     except UserFacingError as error:
         log.error("research failed for %r: %s", topic, error)
         yield sse("error", {"code": error.code, "message": str(error)})
+    except openai.APIError as error:
+        failure = gateway_failure(
+            error,
+            url=str(settings.gateway_base_url).rstrip("/"),
+            model=settings.gateway_model,
+        )
+        log.error("research failed for %r: %s", topic, failure)
+        yield sse("error", {"code": failure.code, "message": str(failure)})
+    except (httpx.HTTPError, ssl.SSLError) as error:
+        failure = langfuse_connection_failure(
+            error,
+            url=str(settings.langfuse_base_url).rstrip("/"),
+            action="finish the run",
+        )
+        log.error("research failed for %r: %s", topic, failure)
+        yield sse("error", {"code": failure.code, "message": str(failure)})
     except Exception:
         log.exception("research failed for %r", topic)
         yield sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})

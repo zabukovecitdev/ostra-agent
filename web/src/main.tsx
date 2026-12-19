@@ -6,6 +6,7 @@ import { locale, t } from './i18n'
 
 document.documentElement.lang = locale
 document.title = t.pageTitle
+document.querySelector('meta[name="description"]')?.setAttribute('content', t.pageDescription)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
