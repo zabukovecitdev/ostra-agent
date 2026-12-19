@@ -1,9 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowUpRight, Check, CircleAlert, Search } from 'lucide-react'
+import { toast } from 'sonner'
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Toaster } from '@/components/ui/sonner'
+import { t } from '@/i18n'
 import { useResearch, type Resource, type ResearchState, type Stage, type Step } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
@@ -12,6 +15,14 @@ export default function App() {
   const { state, start } = useResearch()
   const idle = state.phase === 'idle'
   const running = state.phase === 'running'
+
+  // A failed run shows a toast that says what went wrong and what to check.
+  // The fixed id keeps one toast on screen, even when the error repeats.
+  useEffect(() => {
+    if (state.phase !== 'error') return
+    const { title, description } = t.errors[state.code]
+    toast.error(title, { id: 'research-error', description, duration: 10_000 })
+  }, [state])
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -69,6 +80,7 @@ export default function App() {
 
         {!idle && <Progress key={state.topic} state={state} />}
       </div>
+      <Toaster closeButton toastOptions={{ closeButtonAriaLabel: t.closeToast }} />
     </main>
   )
 }
@@ -95,7 +107,7 @@ function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> 
         <div className="fade-up text-muted-foreground mt-8 flex items-start gap-3 text-sm">
           <CircleAlert className="text-destructive mt-0.5 size-4 shrink-0" />
           <p>
-            <span className="text-foreground font-medium">Something went wrong.</span> {state.message}
+            <span className="text-foreground font-medium">{t.somethingWentWrong}</span> {t.errors[state.code].title}.
           </p>
         </div>
       )}

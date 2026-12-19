@@ -122,7 +122,7 @@ def call_gateway(chain, prompt: str):
     with breaker_lock:
         now = time.monotonic()
         if now < paused_until:
-            raise UserFacingError("AI gateway unavailable, try again in a few seconds")
+            raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
         is_probe = failures_in_a_row >= FAILURES_BEFORE_PAUSE
         if is_probe:
             paused_until = now + PAUSE_SECONDS

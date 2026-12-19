@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { toErrorCode, type ErrorCode } from '@/i18n'
+
 /** One link the agent picked, as the API's `result` event sends it. */
 export type Resource = {
   url: string
@@ -17,7 +19,7 @@ export type ResearchState =
   | { phase: 'idle' }
   | { phase: 'running'; topic: string; stage: Stage; done: number; total: number; steps: Step[] }
   | { phase: 'done'; topic: string; steps: Step[]; resources: Resource[] }
-  | { phase: 'error'; topic: string; steps: Step[]; message: string }
+  | { phase: 'error'; topic: string; steps: Step[]; code: ErrorCode }
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
 
@@ -124,14 +126,17 @@ export function useResearch(maxLinks = 10) {
         )
       })
 
-      // The API's own `error` event carries a message. EventSource also fires a
-      // plain `error` (no data) when the connection drops, which we handle below.
+      // The API's own `error` event carries a code and an English message. The page
+      // shows the code's text in the reader's language and logs the English one.
+      // EventSource also fires a plain `error` (no data) when the connection drops,
+      // which we handle below.
       source.addEventListener('error', (e) => {
         const data = (e as MessageEvent<string>).data
         if (typeof data === 'string' && data) {
           finished = true
-          const { message } = JSON.parse(data) as { message: string }
-          update((s) => ({ phase: 'error', topic, steps: 'steps' in s ? s.steps : [], message }))
+          const { code, message } = JSON.parse(data) as { code?: string; message?: string }
+          console.error(`research failed (${code ?? 'no code'}): ${message ?? ''}`)
+          update((s) => ({ phase: 'error', topic, steps: 'steps' in s ? s.steps : [], code: toErrorCode(code) }))
           return
         }
         if (finished) return
@@ -142,7 +147,7 @@ export function useResearch(maxLinks = 10) {
           phase: 'error',
           topic,
           steps: 'steps' in s ? s.steps : [],
-          message: 'Could not reach the research service. Is the API running?',
+          code: 'service_unreachable',
         }))
       })
 
@@ -151,7 +156,7 @@ export function useResearch(maxLinks = 10) {
         source.close()
         update((s) =>
           s.phase === 'running'
-            ? { phase: 'error', topic, steps: s.steps, message: 'The search finished without any links.' }
+            ? { phase: 'error', topic, steps: s.steps, code: 'no_result' }
             : s,
         )
       })

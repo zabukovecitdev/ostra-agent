@@ -65,7 +65,9 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
     """Runs the agent and yields one event as soon as each step finishes.
 
     When a step fails, the generator sends an error event, so the browser gets a message
-    and the stream does not stop without one.
+    and the stream does not stop without one. The event carries a `code`, so the page can
+    show the message in the reader's language. An unexpected error sends only `internal`
+    and a generic message: the details go to the log, not to the browser.
 
     Args:
         topic: What the user wants to learn about.
@@ -101,10 +103,10 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
                     yield sse("result", {"resources": resources})
     except UserFacingError as error:
         log.error("research failed for %r: %s", topic, error)
-        yield sse("error", {"message": str(error)})
-    except Exception as error:
+        yield sse("error", {"code": error.code, "message": str(error)})
+    except Exception:
         log.exception("research failed for %r", topic)
-        yield sse("error", {"message": f"{type(error).__name__}: {error}"})
+        yield sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})
     yield sse("done", {})
 
 

@@ -44,4 +44,30 @@ def load_prompt(name: str) -> TextPromptClient:
             action=f"load prompt {name!r}",
         ) from error
     except ApiError as error:
-        raise UserFacingError(f"Langfuse prompt {name!r} unavailable: {error}") from error
+        raise langfuse_api_failure(error, name) from error
+
+
+def langfuse_api_failure(error: ApiError, name: str) -> UserFacingError:
+    """Builds the one-line message for a prompt that Langfuse refused to send.
+
+    Args:
+        error: The error from the Langfuse client. Its `status_code` tells what went wrong.
+        name: The prompt's name in Langfuse.
+
+    Returns:
+        The error to show to the user, without the raw answer from Langfuse.
+    """
+    if error.status_code in (401, 403):
+        return UserFacingError(
+            "Langfuse rejected the API keys. Check LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.",
+            "langfuse_auth",
+        )
+    if error.status_code == 404:
+        return UserFacingError(
+            f"Langfuse has no prompt {name!r} labelled {PROMPT_LABEL!r}. Run scripts/upload_prompts.py.",
+            "langfuse_prompt_missing",
+        )
+    return UserFacingError(
+        f"Langfuse could not send prompt {name!r} (HTTP {error.status_code}). Check LANGFUSE_BASE_URL.",
+        "langfuse_error",
+    )
