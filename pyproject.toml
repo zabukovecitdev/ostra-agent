@@ -8,6 +8,7 @@ dependencies = [
     "ddgs>=9.16.1",
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
+    "langchain-mcp-adapters>=0.3.2",
     "langchain-openai>=1.8.10",
     "langfuse>=5.3.0",
     "langgraph>=1.2.25",

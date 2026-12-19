@@ -37,6 +37,7 @@ so reading them in this order works:
 | `prompts.py` | The names of the prompts in Langfuse, and `load_prompt()` which fetches one |
 | `llm.py` | The chat model behind the AI gateway, `ask()`: fill a Langfuse prompt, send it, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
+| `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
 | `models.py` | The pydantic shapes: `Resource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
 | `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, and the rank helpers `dedupe()` and `to_resources()` |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
@@ -307,6 +308,19 @@ Security:
 - **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
   This is a runtime setting, so use `compose.yaml` or the flags above (in Kubernetes: `readOnlyRootFilesystem: true`,
   `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).
+
+### Reading pages with ostra-crawler
+
+[ostra-crawler](https://github.com/zabukovecitdev/ostra-crawler) serves an MCP tool, `fetch_page`, that returns a
+page as cleaned Markdown. `crawler.fetch_page(url)` calls it. The agent reaches the crawler over a shared Docker
+network, `ostra-mcp`, so the crawler publishes no extra port:
+
+1. Start ostra-crawler with its own `docker compose up -d`. That creates the network.
+2. In this project's `.env`, set `COMPOSE_FILE=compose.yaml:compose.crawler.yaml` and `OSTRA_CRAWLER_API_KEY`
+   (the crawler's `DASHBOARD_API_KEY`).
+3. `docker compose up -d api` as usual.
+
+Each call opens its own connection, so the agent still starts when the crawler is down.
 
 ## Extending
 
