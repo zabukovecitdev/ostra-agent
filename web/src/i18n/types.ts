@@ -1,0 +1,68 @@
+/**
+ * The error codes the page can show. Most come from the API's `error` event
+ * (see `errors.py` and the README). `service_unreachable` and `no_result` are
+ * found by the page itself. `error` is the fallback for a code it does not know.
+ */
+export const errorCodes = [
+  'gateway_auth',
+  'gateway_model',
+  'gateway_unreachable',
+  'gateway_paused',
+  'langfuse_auth',
+  'langfuse_unreachable',
+  'langfuse_prompt_missing',
+  'langfuse_error',
+  'internal',
+  'service_unreachable',
+  'no_result',
+  'error',
+] as const
+
+export type ErrorCode = (typeof errorCodes)[number]
+
+/** The kinds of link the agent returns, as `ResourceKind` in `models.py` lists them. */
+export type ResourceKind = 'documentation' | 'tutorial' | 'article' | 'course' | 'video' | 'reference' | 'other'
+
+/**
+ * Every text a language file must have. TypeScript fails the build when one is missing.
+ * Texts with a number are functions, so each language can use its own plural forms.
+ */
+export type Messages = {
+  pageTitle: string
+  topicLabel: string
+  placeholder: string
+  search: string
+  searching: string
+  intro: string
+  stages: {
+    exploring: string
+    planning: string
+    searching: string
+    searchingProgress: (done: number, total: number) => string
+    ranking: string
+  }
+  steps: {
+    relatedTopics: (n: number) => string
+    plannedSearches: (n: number) => string
+    searched: (query: string) => string
+    results: (n: number) => string
+    pickedLinks: (n: number) => string
+  }
+  relatedTopicsLabel: string
+  kinds: Record<ResourceKind, string>
+  somethingWentWrong: string
+  closeToast: string
+  errors: Record<ErrorCode, { title: string; description: string }>
+}
+
+/** The plural forms of one text. `{n}` is replaced by the number. `other` is required. */
+export type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }
+
+/**
+ * Picks the right plural form for a number in a language. English has `one` and `other`,
+ * Slovenian also has `two` and `few`. `Intl.PluralRules` knows the rules of every language.
+ */
+export function plural(locale: string, n: number, forms: PluralForms): string {
+  const rule = new Intl.PluralRules(locale).select(n)
+  return (forms[rule] ?? forms.other).replace('{n}', String(n))
+}

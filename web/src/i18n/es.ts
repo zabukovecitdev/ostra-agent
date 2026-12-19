@@ -1,0 +1,87 @@
+import { plural, type Messages } from './types'
+
+export const es: Messages = {
+  pageTitle: 'Investigación',
+  topicLabel: 'Tema',
+  placeholder: '¿Qué quieres aprender?',
+  search: 'Buscar',
+  searching: 'Buscando…',
+  intro: 'Escribe cualquier tema y el agente buscará en la web los mejores artículos y documentación para aprenderlo.',
+  stages: {
+    exploring: 'Buscando temas relacionados',
+    planning: 'Planificando búsquedas',
+    searching: 'Buscando en la web',
+    searchingProgress: (done, total) => `Buscando en la web · ${done} de ${total}`,
+    ranking: 'Eligiendo los mejores enlaces',
+  },
+  steps: {
+    relatedTopics: (n) =>
+      plural('es', n, { one: '{n} tema relacionado encontrado', other: '{n} temas relacionados encontrados' }),
+    plannedSearches: (n) => plural('es', n, { one: '{n} búsqueda planificada', other: '{n} búsquedas planificadas' }),
+    searched: (query) => `Búsqueda: “${query}”`,
+    results: (n) => plural('es', n, { one: '{n} resultado', other: '{n} resultados' }),
+    pickedLinks: (n) => plural('es', n, { one: 'Elegido el mejor enlace', other: 'Elegidos los {n} mejores enlaces' }),
+  },
+  relatedTopicsLabel: 'Temas relacionados',
+  kinds: {
+    documentation: 'Documentación',
+    tutorial: 'Tutorial',
+    article: 'Artículo',
+    course: 'Curso',
+    video: 'Vídeo',
+    reference: 'Referencia',
+    other: 'Otro',
+  },
+  somethingWentWrong: 'Algo salió mal.',
+  closeToast: 'Cerrar',
+  errors: {
+    gateway_auth: {
+      title: 'La pasarela de IA rechazó la clave de API',
+      description: 'Revisa GATEWAY_API_KEY en .env y reinicia la API.',
+    },
+    gateway_model: {
+      title: 'La pasarela de IA no conoce este modelo',
+      description: 'Revisa GATEWAY_MODEL y GATEWAY_BASE_URL en .env.',
+    },
+    gateway_unreachable: {
+      title: 'No se pudo conectar con la pasarela de IA',
+      description: 'Revisa GATEWAY_BASE_URL en .env y que la pasarela esté en marcha.',
+    },
+    gateway_paused: {
+      title: 'La pasarela de IA no responde',
+      description: 'Ha fallado varias veces seguidas. Inténtalo de nuevo en unos segundos.',
+    },
+    langfuse_auth: {
+      title: 'Langfuse rechazó las claves de API',
+      description: 'Revisa LANGFUSE_PUBLIC_KEY y LANGFUSE_SECRET_KEY en .env y reinicia la API.',
+    },
+    langfuse_unreachable: {
+      title: 'No se pudo conectar con Langfuse',
+      description: 'Revisa LANGFUSE_BASE_URL en .env y que Langfuse esté en marcha.',
+    },
+    langfuse_prompt_missing: {
+      title: 'Falta un prompt en Langfuse',
+      description: 'Ejecuta scripts/upload_prompts.py para añadir los prompts con la etiqueta production.',
+    },
+    langfuse_error: {
+      title: 'Langfuse no pudo enviar un prompt',
+      description: 'Revisa LANGFUSE_BASE_URL en .env. El registro de la API tiene los detalles.',
+    },
+    internal: {
+      title: 'El servicio de investigación tuvo un error inesperado',
+      description: 'El registro de la API tiene los detalles.',
+    },
+    service_unreachable: {
+      title: 'No se pudo conectar con el servicio de investigación',
+      description: 'Comprueba que la API esté en marcha. Si se detiene al arrancar, su registro indica qué ajustes corregir en .env.',
+    },
+    no_result: {
+      title: 'La búsqueda terminó sin ningún enlace',
+      description: 'Prueba con un tema distinto o más amplio.',
+    },
+    error: {
+      title: 'La búsqueda se detuvo',
+      description: 'El registro de la API tiene los detalles.',
+    },
+  },
+}

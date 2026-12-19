@@ -1,9 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowUpRight, Check, CircleAlert, Search } from 'lucide-react'
+import { toast } from 'sonner'
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Toaster } from '@/components/ui/sonner'
+import { t } from '@/i18n'
 import { useResearch, type Resource, type ResearchState, type Stage, type Step } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
@@ -12,6 +15,14 @@ export default function App() {
   const { state, start } = useResearch()
   const idle = state.phase === 'idle'
   const running = state.phase === 'running'
+
+  // A failed run shows a toast that says what went wrong and what to check.
+  // The fixed id keeps one toast on screen, even when the error repeats.
+  useEffect(() => {
+    if (state.phase !== 'error') return
+    const { title, description } = t.errors[state.code]
+    toast.error(title, { id: 'research-error', description, duration: 10_000 })
+  }, [state])
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -30,7 +41,7 @@ export default function App() {
       <div className="mx-auto flex w-full max-w-xl flex-col items-center">
         <form onSubmit={submit} className="fade-up flex w-full flex-col items-center">
           <label htmlFor="topic" className="sr-only">
-            Topic
+            {t.topicLabel}
           </label>
           <div className="relative w-full">
             <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2" />
@@ -42,7 +53,7 @@ export default function App() {
               value={topic}
               disabled={running}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder="What do you want to learn?"
+              placeholder={t.placeholder}
               className="bg-card focus-visible:ring-ring/25 h-14 rounded-full pr-30 pl-13 text-base shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] focus-visible:ring-4 disabled:opacity-60 md:text-base"
             />
             <Button
@@ -50,7 +61,7 @@ export default function App() {
               disabled={running || !topic.trim()}
               className="absolute top-1/2 right-2 h-10 -translate-y-1/2 rounded-full px-5"
             >
-              {running ? 'Searching…' : 'Search'}
+              {running ? t.searching : t.search}
             </Button>
           </div>
           {/* Collapses once a search starts. */}
@@ -62,13 +73,14 @@ export default function App() {
             aria-hidden={!idle}
           >
             <p className="text-muted-foreground overflow-hidden text-center text-sm text-balance">
-              Name any topic and the agent searches the web for the best articles and documentation to learn it.
+              {t.intro}
             </p>
           </div>
         </form>
 
         {!idle && <Progress key={state.topic} state={state} />}
       </div>
+      <Toaster closeButton toastOptions={{ closeButtonAriaLabel: t.closeToast }} />
     </main>
   )
 }
@@ -95,7 +107,7 @@ function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> 
         <div className="fade-up text-muted-foreground mt-8 flex items-start gap-3 text-sm">
           <CircleAlert className="text-destructive mt-0.5 size-4 shrink-0" />
           <p>
-            <span className="text-foreground font-medium">Something went wrong.</span> {state.message}
+            <span className="text-foreground font-medium">{t.somethingWentWrong}</span> {t.errors[state.code].title}.
           </p>
         </div>
       )}
@@ -114,13 +126,13 @@ const orbStates: Record<Stage, OrbState> = {
 function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
   switch (state.stage) {
     case 'exploring':
-      return 'Finding related topics'
+      return t.stages.exploring
     case 'planning':
-      return 'Planning searches'
+      return t.stages.planning
     case 'searching':
-      return state.total ? `Searching the web · ${state.done} of ${state.total}` : 'Searching the web'
+      return state.total ? t.stages.searchingProgress(state.done, state.total) : t.stages.searching
     case 'ranking':
-      return 'Picking the best links'
+      return t.stages.ranking
   }
 }
 
@@ -140,7 +152,7 @@ function Steps({ steps, compact }: { steps: Step[]; compact: boolean }) {
             )}
           </div>
           {step.tags && (
-            <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-8" aria-label="Related topics">
+            <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-8" aria-label={t.relatedTopicsLabel}>
               {step.tags.map((tag) => (
                 <li key={tag} className="bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 text-xs">
                   {tag}
@@ -176,7 +188,7 @@ function Results({ resources }: { resources: Resource[] }) {
               {r.kind && r.kind !== 'other' && (
                 <>
                   <span aria-hidden>·</span>
-                  <span className="shrink-0 capitalize">{r.kind}</span>
+                  <span className="shrink-0">{t.kinds[r.kind] ?? r.kind}</span>
                 </>
               )}
             </span>

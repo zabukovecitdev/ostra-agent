@@ -2,8 +2,10 @@ import ssl
 
 import httpx
 import pytest
+from langfuse.api.core import ApiError
 
 from ostra_agent import prompts
+from ostra_agent.errors import UserFacingError
 
 
 class FakeLangfuse:
@@ -50,3 +52,24 @@ def test_load_prompt_explains_a_bad_certificate(monkeypatch):
     assert "CERTIFICATE_VERIFY_FAILED" not in message
     assert "LANGFUSE_BASE_URL" in message
     assert "\n" not in message
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "hint"),
+    [
+        (401, "langfuse_auth", "LANGFUSE_SECRET_KEY"),
+        (403, "langfuse_auth", "LANGFUSE_PUBLIC_KEY"),
+        (404, "langfuse_prompt_missing", "upload_prompts.py"),
+        (500, "langfuse_error", "HTTP 500"),
+    ],
+)
+def test_load_prompt_names_the_problem_when_langfuse_refuses(monkeypatch, status, code, hint):
+    error = ApiError(status_code=status, body={"message": "raw server answer"})
+    monkeypatch.setattr(prompts, "start_langfuse", lambda: FakeLangfuse(error=error))
+
+    with pytest.raises(UserFacingError) as failure:
+        prompts.load_prompt(prompts.PLAN_PROMPT_NAME)
+
+    assert failure.value.code == code
+    assert hint in str(failure.value)
+    assert "raw server answer" not in str(failure.value)
