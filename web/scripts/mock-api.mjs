@@ -2,12 +2,13 @@
 //
 //   node scripts/mock-api.mjs            # serves on http://127.0.0.1:8000
 //   MOCK_FAIL=1 node scripts/mock-api.mjs  # ends every run with an error event
+//   MOCK_FAIL=langfuse_auth node scripts/mock-api.mjs  # ...with that error code
 //
 // It sends the same Server-Sent Events as GET /research/stream, with delays.
 import http from 'node:http'
 
 const port = Number(process.env.PORT ?? 8000)
-const fail = Boolean(process.env.MOCK_FAIL)
+const fail = process.env.MOCK_FAIL === '1' ? 'gateway_auth' : process.env.MOCK_FAIL
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const resources = [
@@ -45,7 +46,7 @@ http
     }
     send('status', { stage: 'ranking' })
     await sleep(1800)
-    if (fail) send('error', { message: 'ConnectError: could not reach the Ollama server' })
+    if (fail) send('error', { code: fail, message: `Mock failure: ${fail}` })
     else send('result', { resources: resources.slice(0, max) })
     send('done', {})
     res.end()

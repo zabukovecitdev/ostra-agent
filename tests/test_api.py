@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from ostra_agent import nodes
 from ostra_agent.api import app
+from ostra_agent.errors import UserFacingError
 from ostra_agent.models import Pick, RelatedTopics, SearchPlan, Selection
 from ostra_agent.search import SearchHit
 
@@ -77,7 +78,23 @@ def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
         events = parse_sse(response.read().decode())
 
     assert [event for event, _ in events] == ["status", "error", "done"]
-    assert "gateway unreachable" in events[1][1]["message"]
+    assert events[1][1]["code"] == "internal"
+    assert "gateway unreachable" not in events[1][1]["message"]
+
+
+def test_stream_sends_the_code_of_a_user_facing_error(monkeypatch):
+    def rejected_key(schema, prompt_name, **variables):
+        raise UserFacingError("The AI gateway rejected the API key. Check GATEWAY_API_KEY.", "gateway_auth")
+
+    monkeypatch.setattr(nodes, "ask", rejected_key)
+
+    with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
+        events = parse_sse(response.read().decode())
+
+    assert events[1] == (
+        "error",
+        {"code": "gateway_auth", "message": "The AI gateway rejected the API key. Check GATEWAY_API_KEY."},
+    )
 
 
 def test_stream_validates_parameters():
