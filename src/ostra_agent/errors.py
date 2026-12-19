@@ -60,7 +60,7 @@ def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacing
         )
     elif _is_timeout(error):
         message = f"The AI gateway at {url} timed out. Check GATEWAY_BASE_URL and GATEWAY_TIMEOUT."
-    elif _status(error) == 401:
+    elif _status(error) in (401, 403):
         message = "The AI gateway rejected the API key. Check GATEWAY_API_KEY."
         code = "gateway_auth"
     elif _status(error) == 404:

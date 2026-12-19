@@ -36,6 +36,7 @@ def test_load_prompt_fails_when_langfuse_is_unavailable(monkeypatch):
         prompts.load_prompt(prompts.RANK_PROMPT_NAME)
 
     message = str(failure.value)
+    assert failure.value.code == "langfuse_unreachable"
     assert "Could not reach Langfuse at http://langfuse.test" in message
     assert "LANGFUSE_BASE_URL" in message
     assert "\n" not in message
@@ -49,6 +50,7 @@ def test_load_prompt_explains_a_bad_certificate(monkeypatch):
         prompts.load_prompt(prompts.PLAN_PROMPT_NAME)
 
     message = str(failure.value)
+    assert failure.value.code == "langfuse_unreachable"
     assert "CERTIFICATE_VERIFY_FAILED" not in message
     assert "LANGFUSE_BASE_URL" in message
     assert "\n" not in message
@@ -73,3 +75,15 @@ def test_load_prompt_names_the_problem_when_langfuse_refuses(monkeypatch, status
     assert failure.value.code == code
     assert hint in str(failure.value)
     assert "raw server answer" not in str(failure.value)
+
+
+def test_langfuse_api_failure_without_a_status_stays_generic():
+    error = ApiError(body={"message": "raw server answer"})
+    error.status_code = None
+
+    failure = prompts.langfuse_api_failure(error, prompts.PLAN_PROMPT_NAME)
+
+    assert failure.code == "langfuse_error"
+    assert "HTTP None" not in str(failure)
+    assert "raw server answer" not in str(failure)
+    assert "LANGFUSE_BASE_URL" in str(failure)

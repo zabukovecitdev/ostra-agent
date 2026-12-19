@@ -2,6 +2,7 @@ import { plural, type Messages } from './types'
 
 export const en: Messages = {
   pageTitle: 'Research',
+  pageDescription: 'Find the best articles and documentation to learn any topic.',
   topicLabel: 'Topic',
   placeholder: 'What do you want to learn?',
   search: 'Search',
@@ -33,6 +34,8 @@ export const en: Messages = {
   },
   somethingWentWrong: 'Something went wrong.',
   closeToast: 'Close',
+  notificationsLabel: 'Notifications',
+  opensInNewTab: 'Opens in a new tab',
   errors: {
     gateway_auth: {
       title: 'The AI gateway rejected the API key',

@@ -2,6 +2,7 @@ import { plural, type Messages } from './types'
 
 export const sl: Messages = {
   pageTitle: 'Raziskovanje',
+  pageDescription: 'Poišči najboljše članke in dokumentacijo za učenje katere koli teme.',
   topicLabel: 'Tema',
   placeholder: 'Kaj se želiš naučiti?',
   search: 'Išči',
@@ -51,6 +52,8 @@ export const sl: Messages = {
   },
   somethingWentWrong: 'Prišlo je do napake.',
   closeToast: 'Zapri',
+  notificationsLabel: 'Obvestila',
+  opensInNewTab: 'Odpre se v novem zavihku',
   errors: {
     gateway_auth: {
       title: 'AI prehod je zavrnil API ključ',

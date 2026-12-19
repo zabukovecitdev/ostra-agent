@@ -1,9 +1,11 @@
 import json
 
+import httpx
+import openai
 import pytest
 from fastapi.testclient import TestClient
 
-from ostra_agent import nodes
+from ostra_agent import llm, nodes
 from ostra_agent.api import app
 from ostra_agent.errors import UserFacingError
 from ostra_agent.models import Pick, RelatedTopics, SearchPlan, Selection
@@ -95,6 +97,48 @@ def test_stream_sends_the_code_of_a_user_facing_error(monkeypatch):
         "error",
         {"code": "gateway_auth", "message": "The AI gateway rejected the API key. Check GATEWAY_API_KEY."},
     )
+
+
+def test_stream_maps_a_rejected_gateway_key_instead_of_internal(monkeypatch):
+    def fake_search_web(query, max_results):
+        return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
+
+    def rejected(_chain, _prompt):
+        request = httpx.Request("POST", "http://gateway.test/openai/v1")
+        response = httpx.Response(401, request=request)
+        raise openai.AuthenticationError("invalid api key sk-secret-token", response=response, body=None)
+
+    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(llm, "call_gateway", rejected)
+
+    with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
+        body = response.read().decode()
+        events = parse_sse(body)
+
+    assert [event for event, _ in events] == ["status", "error", "done"]
+    assert events[1][1]["code"] == "gateway_auth"
+    assert "GATEWAY_API_KEY" in events[1][1]["message"]
+    assert "sk-secret-token" not in body
+    assert "internal" not in events[1][1]["code"]
+
+
+def test_stream_maps_an_unknown_gateway_model(monkeypatch):
+    def fake_search_web(query, max_results):
+        return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
+
+    def missing_model(_chain, _prompt):
+        request = httpx.Request("POST", "http://gateway.test/openai/v1")
+        response = httpx.Response(404, request=request)
+        raise openai.NotFoundError("no such model", response=response, body=None)
+
+    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(llm, "call_gateway", missing_model)
+
+    with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
+        events = parse_sse(response.read().decode())
+
+    assert events[1][1]["code"] == "gateway_model"
+    assert "GATEWAY_MODEL" in events[1][1]["message"]
 
 
 def test_stream_validates_parameters():

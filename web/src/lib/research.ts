@@ -2,6 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { t, toErrorCode, type ErrorCode, type ResourceKind } from '@/i18n'
 
+/** Parses one SSE `data:` payload. Invalid JSON is ignored instead of breaking the stream. */
+export function readEventData(event: Event): unknown {
+  const data = (event as MessageEvent<string>).data
+  if (typeof data !== 'string' || !data) return null
+  try {
+    return JSON.parse(data) as unknown
+  } catch {
+    return null
+  }
+}
+
 /** One link the agent picked, as the API's `result` event sends it. */
 export type Resource = {
   url: string
@@ -54,15 +65,16 @@ export function useResearch(maxLinks = 10) {
       const update = (fn: (s: ResearchState) => ResearchState) => {
         if (sourceRef.current === source) setState(fn)
       }
-      const parse = (e: Event) => JSON.parse((e as MessageEvent<string>).data)
-
       source.addEventListener('status', (e) => {
-        const { stage } = parse(e) as { stage: Stage }
+        const payload = readEventData(e) as { stage?: Stage } | null
+        if (!payload?.stage) return
+        const { stage } = payload
         update((s) => (s.phase === 'running' ? { ...s, stage } : s))
       })
 
       source.addEventListener('topics', (e) => {
-        const { related } = parse(e) as { related: string[] }
+        const payload = readEventData(e) as { related?: string[] } | null
+        const related = payload?.related ?? []
         if (!related.length) return
         update((s) =>
           s.phase === 'running'
@@ -78,7 +90,9 @@ export function useResearch(maxLinks = 10) {
       })
 
       source.addEventListener('plan', (e) => {
-        const { queries } = parse(e) as { queries: string[] }
+        const payload = readEventData(e) as { queries?: string[] } | null
+        const queries = payload?.queries
+        if (!queries) return
         update((s) =>
           s.phase === 'running'
             ? {
@@ -91,7 +105,10 @@ export function useResearch(maxLinks = 10) {
       })
 
       source.addEventListener('search', (e) => {
-        const { query, hits, done, total } = parse(e) as { query: string; hits: number; done: number; total: number }
+        const payload = readEventData(e) as { query?: string; hits?: number; done?: number; total?: number } | null
+        if (!payload || typeof payload.query !== 'string' || typeof payload.hits !== 'number') return
+        if (typeof payload.done !== 'number' || typeof payload.total !== 'number') return
+        const { query, hits, done, total } = payload
         update((s) =>
           s.phase === 'running'
             ? {
@@ -108,7 +125,9 @@ export function useResearch(maxLinks = 10) {
       })
 
       source.addEventListener('result', (e) => {
-        const { resources } = parse(e) as { resources: Resource[] }
+        const payload = readEventData(e) as { resources?: Resource[] } | null
+        const resources = payload?.resources
+        if (!resources) return
         finished = true
         update((s) =>
           s.phase === 'running'
@@ -130,7 +149,10 @@ export function useResearch(maxLinks = 10) {
         const data = (e as MessageEvent<string>).data
         if (typeof data === 'string' && data) {
           finished = true
-          const { code, message } = JSON.parse(data) as { code?: string; message?: string }
+          source.close()
+          const payload = readEventData(e) as { code?: string; message?: string } | null
+          const code = payload?.code
+          const message = payload?.message
           console.error(`research failed (${code ?? 'no code'}): ${message ?? ''}`)
           update((s) => ({ phase: 'error', topic, steps: 'steps' in s ? s.steps : [], code: toErrorCode(code) }))
           return

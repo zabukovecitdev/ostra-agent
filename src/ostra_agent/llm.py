@@ -58,7 +58,7 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.
     )
     try:
         return call_gateway(chain, prompt.compile(**variables))
-    except GATEWAY_ERRORS as error:
+    except openai.APIError as error:
         raise gateway_failure(
             error,
             url=str(settings.gateway_base_url).rstrip("/"),
