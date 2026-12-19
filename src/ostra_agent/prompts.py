@@ -1,4 +1,5 @@
 import ssl
+from http import HTTPStatus
 
 import httpx
 from langfuse.api.core import ApiError
@@ -44,4 +45,32 @@ def load_prompt(name: str) -> TextPromptClient:
             action=f"load prompt {name!r}",
         ) from error
     except ApiError as error:
-        raise UserFacingError(f"Langfuse prompt {name!r} unavailable: {error}") from error
+        raise langfuse_api_failure(error, name) from error
+
+
+def langfuse_api_failure(error: ApiError, name: str) -> UserFacingError:
+    """Builds the one-line message for a prompt that Langfuse refused to send.
+
+    Args:
+        error: The error from the Langfuse client. Its `status_code` tells what went wrong.
+        name: The prompt's name in Langfuse.
+
+    Returns:
+        The error to show to the user, without the raw answer from Langfuse.
+    """
+    status = error.status_code
+    if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+        return UserFacingError(
+            "Langfuse rejected the API keys. Check LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.",
+            "langfuse_auth",
+        )
+    if status == HTTPStatus.NOT_FOUND:
+        return UserFacingError(
+            f"Langfuse has no prompt {name!r} labelled {PROMPT_LABEL!r}. Run scripts/upload_prompts.py.",
+            "langfuse_prompt_missing",
+        )
+    status_text = f"HTTP {status}" if isinstance(status, int) else "an error"
+    return UserFacingError(
+        f"Langfuse could not send prompt {name!r} ({status_text}). Check LANGFUSE_BASE_URL.",
+        "langfuse_error",
+    )

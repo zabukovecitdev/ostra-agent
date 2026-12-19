@@ -9,7 +9,22 @@ MAX_DETAIL_LENGTH = 120
 
 
 class UserFacingError(RuntimeError):
-    """A problem to print as one line, with a non-zero exit code and no traceback."""
+    """A problem to print as one line, with a non-zero exit code and no traceback.
+
+    The `code` names the kind of problem, for example `gateway_auth`. The web page uses it to
+    show the message in the reader's language. The text stays English for the CLI and the logs.
+    The codes are listed in the README, under the API's `error` event.
+    """
+
+    def __init__(self, message: str, code: str = "error") -> None:
+        """Keeps the message and the code.
+
+        Args:
+            message: The one-line English message.
+            code: The kind of problem, for example `langfuse_auth`.
+        """
+        super().__init__(message)
+        self.code = code
 
 
 def is_certificate_error(error: BaseException) -> bool:
@@ -41,6 +56,7 @@ def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacing
     Returns:
         The error to show to the user.
     """
+    code = "gateway_unreachable"
     if is_certificate_error(error):
         message = (
             f"Could not reach the AI gateway at {url}: the TLS certificate could not be verified. "
@@ -48,10 +64,12 @@ def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacing
         )
     elif _is_timeout(error):
         message = f"The AI gateway at {url} timed out. Check GATEWAY_BASE_URL and GATEWAY_TIMEOUT."
-    elif _status(error) == HTTPStatus.UNAUTHORIZED:
+    elif _status(error) in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         message = "The AI gateway rejected the API key. Check GATEWAY_API_KEY."
+        code = "gateway_auth"
     elif _status(error) == HTTPStatus.NOT_FOUND:
         message = f"The AI gateway does not have model {model!r}. Check GATEWAY_MODEL and GATEWAY_BASE_URL."
+        code = "gateway_model"
     elif _status(error) is not None:
         status = _status(error)
         message = f"The AI gateway at {url} returned HTTP {status}. Check GATEWAY_BASE_URL and GATEWAY_MODEL."
@@ -59,7 +77,7 @@ def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacing
         reason = _short_reason(error)
         detail = f" ({reason})" if reason else ""
         message = f"Could not reach the AI gateway at {url}{detail}. Check GATEWAY_BASE_URL."
-    return UserFacingError(message)
+    return UserFacingError(message, code)
 
 
 def langfuse_connection_failure(error: BaseException, *, url: str, action: str) -> UserFacingError:
@@ -82,7 +100,7 @@ def langfuse_connection_failure(error: BaseException, *, url: str, action: str) 
         reason = _short_reason(error)
         detail = f" ({reason})" if reason else ""
         message = f"Could not reach Langfuse at {url} to {action}{detail}. Check LANGFUSE_BASE_URL."
-    return UserFacingError(message)
+    return UserFacingError(message, "langfuse_unreachable")
 
 
 def _chain(error: BaseException) -> Iterator[BaseException]:

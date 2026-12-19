@@ -59,7 +59,7 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.
     )
     try:
         answer = call_gateway(chain, prompt.compile(**variables))
-    except GATEWAY_ERRORS as error:
+    except openai.APIError as error:
         raise gateway_failure(
             error,
             url=str(settings.gateway_base_url).rstrip("/"),
@@ -125,7 +125,7 @@ def call_gateway[R](chain: Runnable[str, R], prompt: str) -> R:
     with breaker_lock:
         now = time.monotonic()
         if now < paused_until:
-            raise UserFacingError("AI gateway unavailable, try again in a few seconds")
+            raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
         is_probe = failures_in_a_row >= FAILURES_BEFORE_PAUSE
         if is_probe:
             paused_until = now + PAUSE_SECONDS
