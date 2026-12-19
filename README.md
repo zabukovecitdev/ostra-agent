@@ -351,10 +351,25 @@ The graph is `build_research_agent()` in `graph.py`. The steps are functions in 
 ## Development
 
 ```bash
-uv run pytest
+uv run pre-commit install   # once: runs the checks below before every commit
 uv run ruff check . && uv run ruff format --check .
+uv run mypy                 # strict type check of src, scripts and tests
+uv run pytest               # also measures test coverage
 cd web && npm test && npm run build && npm run lint
 ```
 
+The quality rules live in `pyproject.toml`:
+
+- **ruff** checks style, likely bugs, security issues, complexity and Google-style docstrings.
+  `uv run ruff check --fix .` fixes much of it for you.
+- **mypy** runs in strict mode, so every function in `src` and `scripts` needs type hints.
+  Test functions may leave them out, but the code inside them is still checked.
+- **pytest** fails when test coverage drops below the minimum in `[tool.coverage.report]`.
+  New code needs tests.
+
 Tests replace the model and the web search with small fake functions using pytest's `monkeypatch`,
 so they need neither the gateway, Langfuse nor the network.
+
+The same checks run on GitHub for every pull request and every push to `main`
+(`.github/workflows/tests.yml`): ruff, mypy and pytest for the agent, and `npm test`, `npm run lint` and
+`npm run build` for the web page.

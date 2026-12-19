@@ -1,6 +1,7 @@
 import json
 
-import httpx
+# openai uses httpx2 (a fork of httpx), so its errors take httpx2 requests.
+import httpx2
 import openai
 import pytest
 from fastapi.testclient import TestClient
@@ -104,8 +105,8 @@ def test_stream_maps_a_rejected_gateway_key_instead_of_internal(monkeypatch):
         return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
 
     def rejected(_chain, _prompt):
-        request = httpx.Request("POST", "http://gateway.test/openai/v1")
-        response = httpx.Response(401, request=request)
+        request = httpx2.Request("POST", "http://gateway.test/openai/v1")
+        response = httpx2.Response(401, request=request)
         raise openai.AuthenticationError("invalid api key sk-secret-token", response=response, body=None)
 
     monkeypatch.setattr(nodes, "search_web", fake_search_web)
@@ -127,8 +128,8 @@ def test_stream_maps_an_unknown_gateway_model(monkeypatch):
         return [SearchHit(url=f"https://{query.replace(' ', '-')}.example.com", title=query, query=query)]
 
     def missing_model(_chain, _prompt):
-        request = httpx.Request("POST", "http://gateway.test/openai/v1")
-        response = httpx.Response(404, request=request)
+        request = httpx2.Request("POST", "http://gateway.test/openai/v1")
+        response = httpx2.Response(404, request=request)
         raise openai.NotFoundError("no such model", response=response, body=None)
 
     monkeypatch.setattr(nodes, "search_web", fake_search_web)

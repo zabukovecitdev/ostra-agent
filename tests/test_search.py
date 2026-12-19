@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 import httpx
 import pytest
 
@@ -35,7 +37,7 @@ def fake_httpx_get(response_status=200, json_body=None, text=None, error=None, s
 
 def test_searxng_queries_json_api_and_maps_results(monkeypatch):
     monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080/")
-    seen = {}
+    seen: dict[str, object] = {}
     body = {
         "results": [
             {"url": "https://a.com", "title": "A", "content": "about a"},
@@ -59,7 +61,7 @@ def test_searxng_queries_json_api_and_maps_results(monkeypatch):
 def test_searxng_with_json_disabled_raises_a_helpful_error(monkeypatch):
     monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080")
     monkeypatch.setattr(httpx, "get", fake_httpx_get(response_status=403))
-    with pytest.raises(RuntimeError, match="search.formats"):
+    with pytest.raises(RuntimeError, match=r"search\.formats"):
         search.search_searxng("q", 5)
 
 
@@ -80,7 +82,7 @@ def test_searxng_failures_raise(monkeypatch, fake):
 
 
 class FakeDDGS:
-    rows = []
+    rows: ClassVar[list[dict[str, str]]] = []
 
     def __init__(self, timeout=None):
         pass

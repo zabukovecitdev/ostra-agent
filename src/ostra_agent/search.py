@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from http import HTTPStatus
 
 import httpx
 from ddgs import DDGS
@@ -16,6 +17,8 @@ _duckduckgo_lock = threading.Lock()
 
 
 class SearchHit(BaseModel):
+    """One web search result. `query` is the search that found it."""
+
     url: str
     title: str
     snippet: str = ""
@@ -75,7 +78,7 @@ def search_searxng(query: str, max_results: int) -> list[SearchHit]:
         headers={"Accept": "application/json"},
         timeout=settings.search_timeout,
     )
-    if response.status_code == 403:
+    if response.status_code == HTTPStatus.FORBIDDEN:
         raise RuntimeError("SearXNG refused JSON; add json to search.formats in searxng/settings.yml")
     response.raise_for_status()
 

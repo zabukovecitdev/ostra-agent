@@ -2,10 +2,12 @@ import ssl
 import threading
 import time
 
-import httpx
+# openai uses httpx2 (a fork of httpx), so its errors take httpx2 requests.
+import httpx2
 import openai
 import pytest
 from langchain_core.runnables import RunnableLambda
+from pydantic import SecretStr
 
 from ostra_agent import llm
 from ostra_agent.config import settings
@@ -26,7 +28,7 @@ def closed_breaker(monkeypatch):
 
 
 def gateway_down(_prompt):
-    raise openai.APIConnectionError(request=httpx.Request("POST", "http://gateway.test/openai/v1"))
+    raise openai.APIConnectionError(request=httpx2.Request("POST", "http://gateway.test/openai/v1"))
 
 
 def test_get_model_uses_the_gateway_settings(monkeypatch):
@@ -35,6 +37,7 @@ def test_get_model_uses_the_gateway_settings(monkeypatch):
 
     assert model.model_name == "ollama:llama3.1:8b"
     assert model.openai_api_base == "http://gateway.test/openai/v1"
+    assert isinstance(model.openai_api_key, SecretStr)
     assert model.openai_api_key.get_secret_value() == "test-gateway-key"
     assert model.request_timeout == 120
     assert model.max_retries == 1
@@ -65,7 +68,7 @@ def test_ask_retries_invalid_model_output(fake_model):
 
 def test_breaker_pauses_after_failures_in_a_row(monkeypatch):
     now = [1000.0]
-    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
     calls = []
 
     def down(prompt):
@@ -108,7 +111,7 @@ def test_breaker_counts_only_failures_in_a_row():
 
 def test_breaker_lets_one_test_call_through_after_the_pause(monkeypatch):
     now = [1000.0]
-    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
     monkeypatch.setattr(llm, "failures_in_a_row", llm.FAILURES_BEFORE_PAUSE)
 
     with pytest.raises(openai.APIConnectionError):
@@ -120,7 +123,7 @@ def test_breaker_lets_one_test_call_through_after_the_pause(monkeypatch):
 
 def test_breaker_counts_rate_limits():
     def rate_limited(_prompt):
-        response = httpx.Response(429, request=httpx.Request("POST", "http://gateway.test/openai/v1"))
+        response = httpx2.Response(429, request=httpx2.Request("POST", "http://gateway.test/openai/v1"))
         raise openai.RateLimitError("slow down", response=response, body=None)
 
     with pytest.raises(openai.RateLimitError):
@@ -132,7 +135,7 @@ def test_breaker_ignores_errors_that_are_not_the_gateway():
     def bad_answer(_prompt):
         raise ValueError("cannot parse")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="cannot parse"):
         llm.call_gateway(RunnableLambda(bad_answer), "x")
     assert llm.failures_in_a_row == 0
 
@@ -181,7 +184,7 @@ def test_call_started_before_the_pause_does_not_end_it(late):
 
 
 def test_ask_explains_a_bad_gateway_certificate(monkeypatch):
-    request = httpx.Request("POST", "https://gateway.example/openai/v1")
+    request = httpx2.Request("POST", "https://gateway.example/openai/v1")
     error = openai.APIConnectionError(request=request)
     error.__cause__ = ssl.SSLError("CERTIFICATE_VERIFY_FAILED: self-signed certificate")
 
@@ -209,8 +212,8 @@ def test_ask_explains_a_bad_gateway_certificate(monkeypatch):
     ],
 )
 def test_ask_turns_gateway_http_errors_into_user_facing_codes(monkeypatch, status, error_type, code, hint):
-    request = httpx.Request("POST", "https://gateway.example/openai/v1")
-    response = httpx.Response(status, request=request)
+    request = httpx2.Request("POST", "https://gateway.example/openai/v1")
+    response = httpx2.Response(status, request=request)
     error = error_type("gateway said sk-secret-token", response=response, body={"error": "sk-secret-token"})
 
     def fail(_chain, _prompt):

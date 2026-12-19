@@ -1,4 +1,5 @@
 import ssl
+from http import HTTPStatus
 
 import httpx
 from langfuse.api.core import ApiError
@@ -58,12 +59,12 @@ def langfuse_api_failure(error: ApiError, name: str) -> UserFacingError:
         The error to show to the user, without the raw answer from Langfuse.
     """
     status = error.status_code
-    if status in (401, 403):
+    if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         return UserFacingError(
             "Langfuse rejected the API keys. Check LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.",
             "langfuse_auth",
         )
-    if status == 404:
+    if status == HTTPStatus.NOT_FOUND:
         return UserFacingError(
             f"Langfuse has no prompt {name!r} labelled {PROMPT_LABEL!r}. Run scripts/upload_prompts.py.",
             "langfuse_prompt_missing",

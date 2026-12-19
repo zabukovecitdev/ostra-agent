@@ -3,6 +3,7 @@ import time
 
 import openai
 from langchain_core.exceptions import OutputParserException
+from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
@@ -57,13 +58,15 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.
         .with_config(metadata={"langfuse_prompt": prompt})
     )
     try:
-        return call_gateway(chain, prompt.compile(**variables))
+        answer = call_gateway(chain, prompt.compile(**variables))
     except openai.APIError as error:
         raise gateway_failure(
             error,
             url=str(settings.gateway_base_url).rstrip("/"),
             model=settings.gateway_model,
         ) from error
+    # The answer is already a `schema` instance. This only tells the type checker so.
+    return schema.model_validate(answer)
 
 
 def get_model(temperature: float = 0.0) -> ChatOpenAI:
@@ -92,7 +95,7 @@ def get_model(temperature: float = 0.0) -> ChatOpenAI:
     )
 
 
-def call_gateway(chain, prompt: str):
+def call_gateway[R](chain: Runnable[str, R], prompt: str) -> R:
     """Runs a model call, with a simple circuit breaker in front of the gateway.
 
     After `FAILURES_BEFORE_PAUSE` gateway failures in a row, calls stop for `PAUSE_SECONDS`

@@ -4,6 +4,7 @@ import logging
 import os
 import ssl
 from collections.abc import Iterator
+from typing import Any
 
 import httpx
 import openai
@@ -14,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from ostra_agent.config import settings
 from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
 from ostra_agent.graph import new_run_config, research_graph
+from ostra_agent.nodes import ResearchInput
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +48,7 @@ def research_stream(
 
 
 @app.get("/healthz")
-def healthz() -> dict:
+def healthz() -> dict[str, str]:
     """Tells a health check that the API runs.
 
     Returns:
@@ -84,10 +86,10 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
     total = 0
     done = 0
     try:
-        state = {"topic": topic, "max_links": max_links}
-        for update in research_graph.stream(state, config=new_run_config(), stream_mode="updates"):
-            for step, output in update.items():
-                output = output or {}
+        start: ResearchInput = {"topic": topic, "max_links": max_links}
+        for update in research_graph.stream(start, config=new_run_config(), stream_mode="updates"):
+            for step, step_output in update.items():
+                output = step_output or {}
                 if step == "expand_topics":
                     yield sse("topics", {"related": output.get("related_topics", [])})
                     yield sse("status", {"stage": "planning"})
@@ -105,32 +107,49 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
                 elif step == "rank":
                     resources = [resource.model_dump() for resource in output["resources"]]
                     yield sse("result", {"resources": resources})
-    except UserFacingError as error:
+    except Exception as error:
+        yield error_event(topic, error)
+    yield sse("done", {})
+
+
+def error_event(topic: str, error: BaseException) -> str:
+    """Turns a failed run into one error event.
+
+    Known gateway, Langfuse and user-facing problems keep their code and one-line
+    message. Anything else is logged with a traceback and sent as `internal`, so
+    the details stay in the API log.
+
+    Args:
+        topic: What the user wanted to learn about.
+        error: The error that stopped the run.
+
+    Returns:
+        The formatted `error` Server-Sent Event.
+    """
+    if isinstance(error, UserFacingError):
         log.error("research failed for %r: %s", topic, error)
-        yield sse("error", {"code": error.code, "message": str(error)})
-    except openai.APIError as error:
+        return sse("error", {"code": error.code, "message": str(error)})
+    if isinstance(error, openai.APIError):
         failure = gateway_failure(
             error,
             url=str(settings.gateway_base_url).rstrip("/"),
             model=settings.gateway_model,
         )
         log.error("research failed for %r: %s", topic, failure)
-        yield sse("error", {"code": failure.code, "message": str(failure)})
-    except (httpx.HTTPError, ssl.SSLError) as error:
+        return sse("error", {"code": failure.code, "message": str(failure)})
+    if isinstance(error, (httpx.HTTPError, ssl.SSLError)):
         failure = langfuse_connection_failure(
             error,
             url=str(settings.langfuse_base_url).rstrip("/"),
             action="finish the run",
         )
         log.error("research failed for %r: %s", topic, failure)
-        yield sse("error", {"code": failure.code, "message": str(failure)})
-    except Exception:
-        log.exception("research failed for %r", topic)
-        yield sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})
-    yield sse("done", {})
+        return sse("error", {"code": failure.code, "message": str(failure)})
+    log.exception("research failed for %r", topic)
+    return sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})
 
 
-def sse(event: str, data: dict) -> str:
+def sse(event: str, data: dict[str, Any]) -> str:
     """Formats one Server-Sent Event.
 
     Args:

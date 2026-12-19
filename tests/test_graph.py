@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from ostra_agent import graph, nodes
@@ -23,7 +25,7 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
     Returns:
         A dict that records the searched queries and the hits sent to ranking.
     """
-    calls = {"searched": [], "ranked_hits": None}
+    calls: dict[str, Any] = {"searched": [], "ranked_hits": None}
 
     def fake_ask(schema, prompt_name, **variables):
         if schema is RelatedTopics:
@@ -125,7 +127,7 @@ def test_limits_related_topics_and_can_turn_them_off(monkeypatch):
 def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
     calls = fake_agent(monkeypatch, ["x tutorial"], {}, [])
 
-    working_ask = nodes.ask
+    working_ask = nodes.ask  # type: ignore[attr-defined]  # the fake from fake_agent()
 
     def ask_with_broken_related_topics(schema, prompt_name, **variables):
         if schema is RelatedTopics:

@@ -29,22 +29,96 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Every run measures test coverage. See [tool.coverage.report] for the minimum.
+addopts = "--cov --cov-report=term"
 
 [tool.ruff]
 line-length = 110
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+# A broad, strict rule set. Run `uv run ruff check --fix .` to fix what can be fixed for you.
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes: unused names, undefined names
+    "I",        # import order
+    "N",        # naming
+    "UP",       # newer Python syntax
+    "B",        # likely bugs
+    "A",        # shadowing builtins
+    "C4",       # simpler comprehensions
+    "C90",      # complexity limit
+    "D",        # docstrings
+    "PTH",      # pathlib instead of os.path
+    "RET",      # return statements
+    "SIM",      # simplifications
+    "S",        # security
+    "PL",       # pylint
+    "RUF",      # ruff's own rules
+    "PT",       # pytest style
+    "ERA",      # commented-out code
+    "TRY",      # exception handling
+    "PIE",      # misc. cleanups
+    "T20",      # stray print()
+    "ARG",      # unused arguments
+]
+ignore = [
+    "D100",     # module docstrings: the README explains each module
+    "D104",     # package docstrings
+    "D107",     # __init__ docstrings: the class docstring covers it
+    "D401",     # docstrings start with "Runs ...", not "Run ..."
+    "D413",     # no blank line after the last docstring section
+    "TRY003",   # long messages in raise are fine
+    "PLW0603",  # the circuit breaker in llm.py uses module-level globals on purpose
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
 "src/ostra_agent/config.py" = ["E501", "I001"]
-"tests/conftest.py" = ["E402"]
+# The CLI prints on purpose, and imports the agent only after parsing the arguments, so --help
+# works without a configured environment.
+"src/ostra_agent/cli.py" = ["T201", "PLC0415"]
+"scripts/*" = ["T201"]
+# Tests use assert, fixed values and fixtures they do not read; they need no docstrings.
+"tests/*" = ["S101", "PLR2004", "ARG", "D", "E402", "PLC0415"]
 
 [tool.ruff.format]
 exclude = ["src/ostra_agent/config.py"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "scripts", "tests"]
+
+[[tool.mypy.overrides]]
+# Tests may leave out type hints on the test functions themselves, but the code inside is still checked.
+module = ["conftest", "test_api", "test_cli", "test_config", "test_errors", "test_graph", "test_llm", "test_nodes", "test_prompts", "test_search", "test_tracing"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+check_untyped_defs = true
+# Tests pass partial graph states and compare against fakes on purpose.
+disable_error_code = ["typeddict-item", "comparison-overlap"]
+
+[tool.coverage.run]
+source = ["ostra_agent"]
+branch = true
+
+[tool.coverage.report]
+# CI fails when test coverage drops below this. Raise it as more tests are added.
+fail_under = 90
+show_missing = true
+skip_covered = true
