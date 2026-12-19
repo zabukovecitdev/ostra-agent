@@ -43,6 +43,8 @@ def test_empty_values_use_defaults(monkeypatch):
     monkeypatch.setenv("SEARCH_PROVIDERS", "")
     monkeypatch.setenv("SEARXNG_URL", "")
     monkeypatch.setenv("LL_MAX_LINKS", "")
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("USER_ID", "")
 
     settings = Settings()
 
@@ -51,6 +53,8 @@ def test_empty_values_use_defaults(monkeypatch):
     assert settings.max_links == 10
     assert settings.gateway_model == "ollama:qwen3.5:9b"
     assert settings.gateway_timeout == 120
+    assert settings.database_url is None
+    assert settings.user_id == "local"
 
 
 def test_deprecated_ll_names_still_work(monkeypatch):

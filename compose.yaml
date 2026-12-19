@@ -2,6 +2,7 @@
 # API:  docker compose up -d api
 # Web:  docker compose up -d web   (http://localhost:8080, starts the API and SearXNG too)
 # First: echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
+#        echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
 #       curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
 
 # Hardening shared by every service: read-only root filesystem, non-root user,
@@ -37,6 +38,16 @@ x-agent-env: &agent-env
   LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:?set LANGFUSE_BASE_URL in .env}
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set LANGFUSE_PUBLIC_KEY in .env}
   LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set LANGFUSE_SECRET_KEY in .env}
+  # Checkpoints and memories go to the postgres service below.
+  DATABASE_URL: postgresql://ostra:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, e.g. openssl rand -hex 24}@postgres:5432/ostra
+  # Used until authentication exists: every run is saved as this user's memory.
+  USER_ID: ${USER_ID:-local}
+
+x-agent-depends: &agent-depends
+  searxng:
+    condition: service_started
+  postgres:
+    condition: service_healthy
 
 services:
   agent:
@@ -46,7 +57,7 @@ services:
     profiles: [cli]
     environment:
       <<: *agent-env
-    depends_on: [searxng]
+    depends_on: *agent-depends
 
   api:
     <<: *hardening
@@ -56,7 +67,7 @@ services:
     command: ["--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: *agent-env
-    depends_on: [searxng]
+    depends_on: *agent-depends
     ports:
       - "${API_PORT:-8000}:8000"
     restart: unless-stopped
@@ -91,6 +102,30 @@ services:
       timeout: 5s
       retries: 3
 
+  # Checkpoints and per-user memories. Internal only: no published port.
+  postgres:
+    <<: *hardening
+    image: docker.io/library/postgres:${POSTGRES_VERSION:-17-alpine}
+    user: "70:70"  # the alpine image's postgres user
+    environment:
+      POSTGRES_USER: ostra
+      POSTGRES_DB: ostra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, e.g. openssl rand -hex 24}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+      # The server's socket and lock file.
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=1m,uid=70,gid=70
+    shm_size: 128m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ostra", "-d", "ostra"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   web:
     <<: *hardening
     build: ./web
@@ -105,3 +140,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+volumes:
+  pgdata:

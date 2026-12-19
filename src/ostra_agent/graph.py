@@ -1,12 +1,14 @@
 from uuid import uuid4
 
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 
 from ostra_agent.config import settings
+from ostra_agent.memory import open_memory
 from ostra_agent.models import Resource
-from ostra_agent.nodes import State, expand_topics, plan, rank, run_search, send_to_search
+from ostra_agent.nodes import State, expand_topics, plan, rank, remember, run_search, send_to_search
 from ostra_agent.tracing import run_config
 
 
@@ -31,33 +33,39 @@ def new_run_config() -> dict:
     of the earlier run.
 
     Returns:
-        The Langfuse tracing settings and a new thread id. The thread id
+        The Langfuse tracing settings, a new thread id and the user id. The thread id
         is also the Langfuse session id.
     """
     run_id = str(uuid4())
-    return {**run_config(run_id), "configurable": {"thread_id": run_id}}
+    return {**run_config(run_id), "configurable": {"thread_id": run_id, "user_id": settings.user_id}}
 
 
-def build_research_agent() -> CompiledStateGraph:
+def build_research_agent(checkpointer: BaseCheckpointSaver, store: BaseStore) -> CompiledStateGraph:
     """Connects the steps from nodes.py into the research graph.
 
-    The steps run in this order: expand_topics, plan, search (one per query, in parallel), rank.
-    The rank step waits until every search finishes.
+    The steps run in this order: expand_topics, plan, search (one per query, in parallel), rank,
+    remember. The rank step waits until every search finishes.
+
+    Args:
+        checkpointer: Keeps the state of each run, by thread id.
+        store: Keeps each user's past runs, read and written by the steps.
 
     Returns:
-        The compiled graph, with an in-memory checkpointer.
+        The compiled graph.
     """
     builder = StateGraph(State)
     builder.add_node("expand_topics", expand_topics)
     builder.add_node("plan", plan)
     builder.add_node("search", run_search)
     builder.add_node("rank", rank)
+    builder.add_node("remember", remember)
     builder.add_edge(START, "expand_topics")
     builder.add_edge("expand_topics", "plan")
     builder.add_conditional_edges("plan", send_to_search, ["search"])
     builder.add_edge("search", "rank")
-    builder.add_edge("rank", END)
-    return builder.compile(checkpointer=MemorySaver())
+    builder.add_edge("rank", "remember")
+    builder.add_edge("remember", END)
+    return builder.compile(checkpointer=checkpointer, store=store)
 
 
-research_graph = build_research_agent()
+research_graph = build_research_agent(*open_memory())
