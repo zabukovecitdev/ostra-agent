@@ -38,6 +38,7 @@ x-agent-env: &agent-env
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set LANGFUSE_PUBLIC_KEY in .env}
   LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set LANGFUSE_SECRET_KEY in .env}
   DATABASE_URL: postgresql://ostra:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, e.g. openssl rand -hex 24}@postgres:5432/ostra
+  ENVIRONMENT: ${ENVIRONMENT:-local}
   USER_ID: ${USER_ID:-local}
 
 x-agent-depends: &agent-depends

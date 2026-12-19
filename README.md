@@ -179,7 +179,8 @@ a missing or invalid value stops the program with one line per problem.
 | `LANGFUSE_BASE_URL` | required | Your Langfuse server: prompts come from it, traces go to it |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
 | `DATABASE_URL` | unset (the `postgres` service in compose) | Postgres for checkpoints and memories; unset keeps them in memory |
-| `USER_ID` | `local` | The user memories are saved for. Used until authentication exists |
+| `ENVIRONMENT` | `local` | Where the app runs. Only `local` may use the `USER_ID` stand-in; any other value stops start until authentication is configured |
+| `USER_ID` | `local` | The user memories are saved for. Used until authentication exists, and only when `ENVIRONMENT` is `local` |
 | `POSTGRES_PASSWORD` | required by compose | Password of the `postgres` service |
 
 All of these can go in `.env`; [`.env.example`](.env.example) lists them.
@@ -196,6 +197,8 @@ With `DATABASE_URL` set, both go to Postgres (`PostgresSaver` and `PostgresStore
 Without it they stay in memory and are lost when the process ends.
 
 `USER_ID` stands in for a real user until the app has authentication; then the user id will come from the login.
+This stand-in is allowed only when `ENVIRONMENT` is `local` (the default). Names are stripped and lowercased, so ` Local ` still counts as local.
+Any other `ENVIRONMENT` (`staging`, `production`, …) stops the program on start with `Configure authentication for environment '…'`, even if `USER_ID` is set. A static user id is not authentication.
 
 ## The AI gateway
 
