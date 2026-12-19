@@ -32,7 +32,7 @@ def test_load_prompt_fails_when_langfuse_is_unavailable(monkeypatch):
     langfuse = FakeLangfuse(error=httpx.ConnectError("connection refused"))
     monkeypatch.setattr(prompts, "start_langfuse", lambda: langfuse)
 
-    with pytest.raises(RuntimeError, match="connection refused") as failure:
+    with pytest.raises(UserFacingError, match="connection refused") as failure:
         prompts.load_prompt(prompts.RANK_PROMPT_NAME)
 
     message = str(failure.value)
@@ -46,7 +46,7 @@ def test_load_prompt_explains_a_bad_certificate(monkeypatch):
     langfuse = FakeLangfuse(error=ssl.SSLError("CERTIFICATE_VERIFY_FAILED: self-signed certificate"))
     monkeypatch.setattr(prompts, "start_langfuse", lambda: langfuse)
 
-    with pytest.raises(RuntimeError, match="TLS certificate could not be verified") as failure:
+    with pytest.raises(UserFacingError, match="TLS certificate could not be verified") as failure:
         prompts.load_prompt(prompts.PLAN_PROMPT_NAME)
 
     message = str(failure.value)

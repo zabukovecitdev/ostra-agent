@@ -107,29 +107,46 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
                 elif step == "rank":
                     resources = [resource.model_dump() for resource in output["resources"]]
                     yield sse("result", {"resources": resources})
-    except UserFacingError as error:
-        log.error("research failed for %r: %s", topic, error)  # noqa: TRY400 (a known problem, no traceback needed)
-        yield sse("error", {"code": error.code, "message": str(error)})
-    except openai.APIError as error:
+    except Exception as error:
+        yield error_event(topic, error)
+    yield sse("done", {})
+
+
+def error_event(topic: str, error: BaseException) -> str:
+    """Turns a failed run into one error event.
+
+    Known gateway, Langfuse and user-facing problems keep their code and one-line
+    message. Anything else is logged with a traceback and sent as `internal`, so
+    the details stay in the API log.
+
+    Args:
+        topic: What the user wanted to learn about.
+        error: The error that stopped the run.
+
+    Returns:
+        The formatted `error` Server-Sent Event.
+    """
+    if isinstance(error, UserFacingError):
+        log.error("research failed for %r: %s", topic, error)
+        return sse("error", {"code": error.code, "message": str(error)})
+    if isinstance(error, openai.APIError):
         failure = gateway_failure(
             error,
             url=str(settings.gateway_base_url).rstrip("/"),
             model=settings.gateway_model,
         )
-        log.error("research failed for %r: %s", topic, failure)  # noqa: TRY400 (a known problem, no traceback needed)
-        yield sse("error", {"code": failure.code, "message": str(failure)})
-    except (httpx.HTTPError, ssl.SSLError) as error:
+        log.error("research failed for %r: %s", topic, failure)
+        return sse("error", {"code": failure.code, "message": str(failure)})
+    if isinstance(error, (httpx.HTTPError, ssl.SSLError)):
         failure = langfuse_connection_failure(
             error,
             url=str(settings.langfuse_base_url).rstrip("/"),
             action="finish the run",
         )
-        log.error("research failed for %r: %s", topic, failure)  # noqa: TRY400 (a known problem, no traceback needed)
-        yield sse("error", {"code": failure.code, "message": str(failure)})
-    except Exception:
-        log.exception("research failed for %r", topic)
-        yield sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})
-    yield sse("done", {})
+        log.error("research failed for %r: %s", topic, failure)
+        return sse("error", {"code": failure.code, "message": str(failure)})
+    log.exception("research failed for %r", topic)
+    return sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})
 
 
 def sse(event: str, data: dict[str, Any]) -> str:
