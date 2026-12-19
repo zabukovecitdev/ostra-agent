@@ -2,15 +2,18 @@ import argparse
 import json
 import logging
 import os
+import ssl
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
+import openai
 import uvicorn
 from fastapi import FastAPI, Query
 from fastapi.responses import StreamingResponse
 
 from ostra_agent.config import settings
-from ostra_agent.errors import UserFacingError
+from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
 from ostra_agent.graph import new_run_config, research_graph
 from ostra_agent.nodes import ResearchInput
 
@@ -67,7 +70,10 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
     """Runs the agent and yields one event as soon as each step finishes.
 
     When a step fails, the generator sends an error event, so the browser gets a message
-    and the stream does not stop without one.
+    and the stream does not stop without one. The event carries a `code`, so the page can
+    show the message in the reader's language. Gateway and Langfuse failures keep their
+    own codes. An unexpected error sends only `internal` and a generic message: the
+    details go to the log, not to the browser.
 
     Args:
         topic: What the user wants to learn about.
@@ -101,13 +107,46 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
                 elif step == "rank":
                     resources = [resource.model_dump() for resource in output["resources"]]
                     yield sse("result", {"resources": resources})
-    except UserFacingError as error:
-        log.error("research failed for %r: %s", topic, error)  # noqa: TRY400 (a known problem, no traceback needed)
-        yield sse("error", {"message": str(error)})
     except Exception as error:
-        log.exception("research failed for %r", topic)
-        yield sse("error", {"message": f"{type(error).__name__}: {error}"})
+        yield error_event(topic, error)
     yield sse("done", {})
+
+
+def error_event(topic: str, error: BaseException) -> str:
+    """Turns a failed run into one error event.
+
+    Known gateway, Langfuse and user-facing problems keep their code and one-line
+    message. Anything else is logged with a traceback and sent as `internal`, so
+    the details stay in the API log.
+
+    Args:
+        topic: What the user wanted to learn about.
+        error: The error that stopped the run.
+
+    Returns:
+        The formatted `error` Server-Sent Event.
+    """
+    if isinstance(error, UserFacingError):
+        log.error("research failed for %r: %s", topic, error)
+        return sse("error", {"code": error.code, "message": str(error)})
+    if isinstance(error, openai.APIError):
+        failure = gateway_failure(
+            error,
+            url=str(settings.gateway_base_url).rstrip("/"),
+            model=settings.gateway_model,
+        )
+        log.error("research failed for %r: %s", topic, failure)
+        return sse("error", {"code": failure.code, "message": str(failure)})
+    if isinstance(error, (httpx.HTTPError, ssl.SSLError)):
+        failure = langfuse_connection_failure(
+            error,
+            url=str(settings.langfuse_base_url).rstrip("/"),
+            action="finish the run",
+        )
+        log.error("research failed for %r: %s", topic, failure)
+        return sse("error", {"code": failure.code, "message": str(failure)})
+    log.exception("research failed for %r", topic)
+    return sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})
 
 
 def sse(event: str, data: dict[str, Any]) -> str:

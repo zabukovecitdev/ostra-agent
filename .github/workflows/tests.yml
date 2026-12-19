@@ -39,7 +39,7 @@ jobs:
         run: uv run pytest
 
   web:
-    name: Web (lint + build)
+    name: Web (lint + test + build)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -55,5 +55,7 @@ jobs:
       - run: npm ci
       - name: Lint
         run: npm run lint
+      - name: Tests
+        run: npm test
       - name: Build (also type-checks)
         run: npm run build

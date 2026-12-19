@@ -94,8 +94,23 @@ Events arrive in this order:
 | `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
 | `status` | `{"stage": "ranking"}` |
 | `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` |
-| `error` | `{"message": "..."}`, only if something failed |
+| `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
+
+The `code` of an `error` event says what kind of problem it is, so the web page can show its own
+text in the reader's language. The `message` is the same English line the CLI prints.
+
+| Code | Meaning |
+| --- | --- |
+| `gateway_auth` | The AI gateway rejected `GATEWAY_API_KEY` (HTTP 401 or 403) |
+| `gateway_model` | The gateway does not know `GATEWAY_MODEL` |
+| `gateway_unreachable` | The gateway could not be reached, timed out, failed its TLS check or answered with an error |
+| `gateway_paused` | Calls are paused after several gateway failures in a row |
+| `langfuse_auth` | Langfuse rejected `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` |
+| `langfuse_unreachable` | Langfuse could not be reached or failed its TLS check |
+| `langfuse_prompt_missing` | A prompt with the `production` label is missing (run `scripts/upload_prompts.py`) |
+| `langfuse_error` | Langfuse answered a prompt fetch with another error |
+| `internal` | Anything else. The message is generic and the details are only in the API log |
 
 From a browser:
 
@@ -121,7 +136,17 @@ npm install
 npm run dev          # http://localhost:5173, proxies /research to http://127.0.0.1:8000
 API_URL=http://other-host:8000 npm run dev   # point the dev proxy elsewhere
 npm run mock-api     # a fake API on port 8000 that streams canned events, for UI work
+MOCK_FAIL=langfuse_auth npm run mock-api   # ends each run with that error code, to see its toast
 ```
+
+When a run fails, the page shows a toast with what went wrong and which setting to check.
+Every text on the page, the toasts included, lives in `web/src/i18n/`, one file per language
+(`en.ts`, `es.ts`, `de.ts`, `sl.ts`). Texts with a number are small functions that use
+`plural()`, so each language gets its own plural forms. The page picks the
+browser's language and falls back to English; `?lang=sl` in the address forces one.
+Regional tags such as `de-AT` and `es-MX` use the matching language. An unknown `?lang=`
+falls back to English. To add a language, copy `en.ts`, translate it and add it to
+`catalogs` in `locale.ts`. TypeScript fails the build when a language file misses a text.
 
 With Docker, `docker compose up -d web` serves the built app on http://localhost:8080
 (`WEB_PORT` to change) and proxies `/research` to the `api` service, so no CORS setup is needed.
@@ -330,6 +355,7 @@ uv run pre-commit install   # once: runs the checks below before every commit
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                 # strict type check of src, scripts and tests
 uv run pytest               # also measures test coverage
+cd web && npm test && npm run build && npm run lint
 ```
 
 The quality rules live in `pyproject.toml`:
@@ -345,5 +371,5 @@ Tests replace the model and the web search with small fake functions using pytes
 so they need neither the gateway, Langfuse nor the network.
 
 The same checks run on GitHub for every pull request and every push to `main`
-(`.github/workflows/tests.yml`): ruff, mypy and pytest for the agent, and `npm run lint` and `npm run build`
-for the web page.
+(`.github/workflows/tests.yml`): ruff, mypy and pytest for the agent, and `npm test`, `npm run lint` and
+`npm run build` for the web page.
