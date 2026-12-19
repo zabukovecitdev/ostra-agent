@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from ostra_agent.config import Settings, load_settings
 
@@ -44,6 +45,7 @@ def test_empty_values_use_defaults(monkeypatch):
     monkeypatch.setenv("SEARXNG_URL", "")
     monkeypatch.setenv("LL_MAX_LINKS", "")
     monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("ENVIRONMENT", "")
     monkeypatch.setenv("USER_ID", "")
 
     settings = Settings()
@@ -54,6 +56,7 @@ def test_empty_values_use_defaults(monkeypatch):
     assert settings.gateway_model == "ollama:qwen3.5:9b"
     assert settings.gateway_timeout == 120
     assert settings.database_url is None
+    assert settings.environment == "local"
     assert settings.user_id == "local"
 
 
@@ -97,3 +100,82 @@ def test_stops_with_one_line_per_problem(monkeypatch):
     assert "LANGFUSE_SECRET_KEY: required" in message
     assert "RESEARCH_NUM_QUERIES: Input should be greater than 0 (got '0')" in message
     assert "SEARCH_PROVIDERS: Input should be 'searxng' or 'duckduckgo' (got 'bing')" in message
+
+
+def test_default_environment_allows_user_id_fallback(monkeypatch):
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    monkeypatch.delenv("USER_ID", raising=False)
+
+    settings = Settings()
+
+    assert settings.environment == "local"
+    assert settings.user_id == "local"
+
+
+def test_explicit_local_environment_allows_user_id_fallback(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    monkeypatch.delenv("USER_ID", raising=False)
+
+    settings = Settings()
+
+    assert settings.environment == "local"
+    assert settings.user_id == "local"
+
+
+def test_local_environment_keeps_an_explicit_user_id(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    monkeypatch.setenv("USER_ID", "alice")
+
+    settings = Settings()
+
+    assert settings.environment == "local"
+    assert settings.user_id == "alice"
+
+
+@pytest.mark.parametrize("raw", [" LOCAL ", "Local", "local"])
+def test_environment_name_is_stripped_and_lowercased(monkeypatch, raw):
+    monkeypatch.setenv("ENVIRONMENT", raw)
+    monkeypatch.delenv("USER_ID", raising=False)
+
+    settings = Settings()
+
+    assert settings.environment == "local"
+    assert settings.user_id == "local"
+
+
+def test_whitespace_only_environment_uses_the_local_default(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "   ")
+    monkeypatch.delenv("USER_ID", raising=False)
+
+    settings = Settings()
+
+    assert settings.environment == "local"
+    assert settings.user_id == "local"
+
+
+@pytest.mark.parametrize("environment", ["production", "staging", " Production ", "STAGING"])
+def test_non_local_environment_requires_authentication(monkeypatch, environment):
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    monkeypatch.delenv("USER_ID", raising=False)
+    expected = environment.strip().lower()
+
+    with pytest.raises(ValidationError, match=f"Configure authentication for environment '{expected}'"):
+        Settings()
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_non_local_environment_rejects_an_explicit_user_id(monkeypatch, environment):
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    monkeypatch.setenv("USER_ID", "alice")
+
+    with pytest.raises(ValidationError, match=f"Configure authentication for environment '{environment}'"):
+        Settings()
+
+
+def test_load_settings_stops_outside_local(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+
+    with pytest.raises(SystemExit) as stop:
+        load_settings()
+
+    assert stop.value.code == "Configure authentication for environment 'production'"
