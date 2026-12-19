@@ -8,10 +8,13 @@ dependencies = [
     "ddgs>=9.16.1",
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
+    "langchain-mcp-adapters>=0.3.2",
     "langchain-openai>=1.8.10",
     "langfuse>=5.3.0",
     "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.3.0",
     "openai>=3.71.0",
+    "psycopg[binary,pool]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "rich>=15.0.0",
@@ -105,7 +108,7 @@ files = ["src", "scripts", "tests"]
 
 [[tool.mypy.overrides]]
 # Tests may leave out type hints on the test functions themselves, but the code inside is still checked.
-module = ["conftest", "test_api", "test_cli", "test_config", "test_errors", "test_graph", "test_llm", "test_nodes", "test_prompts", "test_search", "test_tracing"]
+module = ["conftest", "test_api", "test_cli", "test_config", "test_crawler", "test_errors", "test_graph", "test_llm", "test_nodes", "test_prompts", "test_search", "test_smoke", "test_tracing"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false

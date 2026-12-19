@@ -1,12 +1,17 @@
 import logging
 import operator
+from datetime import UTC, datetime
 from typing import Annotated, Any, TypedDict
 from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
+from langchain_core.runnables import RunnableConfig
+from langgraph.store.base import BaseStore
 from langgraph.types import Send
 
 from ostra_agent.config import settings
 from ostra_agent.llm import BAD_ANSWER_ERRORS, ask
+from ostra_agent.memory import research_namespace
 from ostra_agent.models import RelatedTopics, Resource, SearchPlan, Selection
 from ostra_agent.prompts import PLAN_PROMPT_NAME, RANK_PROMPT_NAME, RELATED_TOPICS_PROMPT_NAME
 from ostra_agent.search import SearchHit, search_web
@@ -141,6 +146,32 @@ def rank(state: State) -> dict[str, Any]:
     candidates = format_candidates(hits)
     selection = ask(Selection, RANK_PROMPT_NAME, topic=state["topic"], candidates=candidates, k=max_links)
     return {"resources": to_resources(hits, selection, max_links)}
+
+
+def remember(state: State, config: RunnableConfig, *, store: BaseStore) -> dict[str, Any]:
+    """Saves the finished run in the store, under the user it belongs to.
+
+    Args:
+        state: The graph state. The step reads `topic`, `related_topics` and `resources`.
+        config: The run config, with `user_id` and `thread_id` under `configurable`.
+        store: The long-term memory, injected by LangGraph.
+
+    Returns:
+        No state update.
+    """
+    configurable = config.get("configurable") or {}
+    user_id = str(configurable.get("user_id") or settings.user_id)
+    thread_id = configurable.get("thread_id")
+    if not isinstance(thread_id, str) or not thread_id:
+        thread_id = str(uuid4())
+    memory = {
+        "topic": state["topic"],
+        "related_topics": state.get("related_topics", []),
+        "resources": [resource.model_dump() for resource in state.get("resources", [])],
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+    store.put(research_namespace(user_id), thread_id, memory)
+    return {}
 
 
 def dedupe(hits: list[SearchHit]) -> list[SearchHit]:

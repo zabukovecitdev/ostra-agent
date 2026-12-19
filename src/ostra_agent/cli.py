@@ -41,7 +41,6 @@ def main() -> int:
 
     from ostra_agent.config import settings
     from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
-    from ostra_agent.graph import research
     from ostra_agent.tracing import flush
 
     logging.basicConfig(
@@ -55,6 +54,9 @@ def main() -> int:
 
     max_links = settings.max_links if args.max_links is None else args.max_links
     try:
+        # Inside the try: importing the graph connects to Postgres when DATABASE_URL is set.
+        from ostra_agent.graph import research
+
         resources = research(args.topic, max_links)
         flush()
     except UserFacingError as error:

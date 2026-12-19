@@ -1,5 +1,5 @@
 import sys
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AliasChoices,
@@ -11,6 +11,7 @@ from pydantic import (
     SecretStr,
     ValidationError,
     field_validator,
+    model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -32,9 +33,17 @@ class Settings(BaseSettings):
     search_providers: Annotated[list[SearchProvider], NoDecode] = Field(["searxng", "duckduckgo"], description="Comma-separated search backends, tried in this order")
     searxng_url: HttpUrl | None = Field(None, description="SearXNG base URL (unset skips SearXNG)")
     search_timeout: PositiveFloat = Field(10, description="Seconds to wait for one search request")
+    ostra_crawler_mcp_url: HttpUrl | None = Field(None, description="MCP endpoint of ostra-crawler, for example http://ostra-crawler:8080/mcp (unset turns page fetching off)")
+    ostra_crawler_api_key: SecretStr = Field(SecretStr(""), description="ostra-crawler API key (its DASHBOARD_API_KEY), sent as X-Api-Key")
+    ostra_crawler_timeout: PositiveFloat = Field(70, description="Seconds to wait for one crawler call; the crawler itself waits up to 55")
     langfuse_base_url: HttpUrl = Field(description="Your Langfuse server, for example https://langfuse.example.com")
     langfuse_public_key: str = Field(description="Langfuse project public key (pk-lf-...)")
     langfuse_secret_key: SecretStr = Field(description="Langfuse project secret key (sk-lf-...)")
+    database_url: SecretStr | None = Field(None, description="Postgres URL for checkpoints and memories, for example postgresql://user:password@host:5432/db (unset keeps them in memory)")
+    environment: str = Field("local", description="Where the app runs. Only 'local' may use the USER_ID stand-in; any other value stops start until authentication is configured")
+    # Used until authentication exists: every run belongs to this one user. Then the user id comes from the login.
+    # Allowed only when ENVIRONMENT is local, so a non-local deploy cannot start with this stand-in.
+    user_id: str = Field("local", min_length=1, description="The user whose memories the agent saves and reads")
 
     @field_validator("search_providers", mode="before")
     @classmethod
@@ -51,6 +60,38 @@ class Settings(BaseSettings):
             return [name.strip().lower() for name in value.split(",") if name.strip()]
         return value
 
+    @field_validator("environment", mode="before")
+    @classmethod
+    def normalize_environment(cls, value: object) -> object:
+        """Strips spaces and lowercases the environment name.
+
+        Args:
+            value: The raw value, for example " Production ".
+
+        Returns:
+            The cleaned name, "local" when the value is blank, or the value unchanged when it is not a string.
+        """
+        if isinstance(value, str):
+            return value.strip().lower() or "local"
+        return value
+
+    @model_validator(mode="after")
+    def require_authentication_outside_local(self) -> Self:
+        """Stops start outside local until real authentication exists.
+
+        The USER_ID stand-in is only for local work. A static USER_ID is not authentication,
+        so a non-local environment is refused even when USER_ID is set.
+
+        Returns:
+            The settings, when the environment is local.
+
+        Raises:
+            ValueError: When ENVIRONMENT is not local.
+        """
+        if self.environment != "local":
+            raise ValueError(f"Configure authentication for environment '{self.environment}'")
+        return self
+
 
 def load_settings() -> Settings:
     """Reads the settings from the environment and from `.env`.
@@ -59,12 +100,31 @@ def load_settings() -> Settings:
         The validated settings.
 
     Raises:
-        SystemExit: When a value is missing or invalid. The message lists each problem.
+        SystemExit: When a value is missing or invalid, or when ENVIRONMENT is not local.
     """
     try:
         return Settings()
     except ValidationError as error:
+        message = authentication_guard_message(error)
+        if message:
+            sys.exit(message)
         sys.exit(format_errors(error))
+
+
+def authentication_guard_message(error: ValidationError) -> str | None:
+    """Returns the authentication-guard message from a settings error, if that is the failure.
+
+    Args:
+        error: The validation error from `Settings`.
+
+    Returns:
+        The message to show on start, or None when the error is a different problem.
+    """
+    for problem in error.errors():
+        message = str(problem.get("msg", "")).removeprefix("Value error, ")
+        if message.startswith("Configure authentication for environment "):
+            return message
+    return None
 
 
 def format_errors(error: ValidationError) -> str:
@@ -79,7 +139,8 @@ def format_errors(error: ValidationError) -> str:
     accepted = _env_names()
     lines = ["Invalid configuration (set these in the environment or in .env):"]
     for problem in error.errors():
-        raw = str(problem["loc"][0]).upper()
+        loc = problem["loc"]
+        raw = str(loc[0]).upper() if loc else "CONFIGURATION"
         name, description = accepted.get(raw, (raw, ""))
         if problem["type"] == "missing":
             lines.append(f"  {name}: required")
