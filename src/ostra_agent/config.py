@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     langfuse_base_url: HttpUrl = Field(description="Your Langfuse server, for example https://langfuse.example.com")
     langfuse_public_key: str = Field(description="Langfuse project public key (pk-lf-...)")
     langfuse_secret_key: SecretStr = Field(description="Langfuse project secret key (sk-lf-...)")
+    database_url: SecretStr | None = Field(None, description="Postgres URL for checkpoints and memories, for example postgresql://user:password@host:5432/db (unset keeps them in memory)")
+    # Used until authentication exists: every run belongs to this one user. Then the user id comes from the login.
+    user_id: str = Field("local", min_length=1, description="The user whose memories the agent saves and reads")
 
     @field_validator("search_providers", mode="before")
     @classmethod
