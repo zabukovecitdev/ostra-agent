@@ -204,6 +204,9 @@ a missing or invalid value stops the program with one line per problem.
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `ostra-agent-api` listens |
 | `LANGFUSE_BASE_URL` | required | Your Langfuse server: prompts come from it, traces go to it |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
+| `OSTRA_CRAWLER_MCP_URL` | unset | MCP endpoint of ostra-crawler; unset turns page fetching off |
+| `OSTRA_CRAWLER_API_KEY` | empty | ostra-crawler API key, sent as `X-Api-Key` |
+| `OSTRA_CRAWLER_TIMEOUT` | `70` | Seconds to wait for one crawler call |
 | `DATABASE_URL` | unset (the `postgres` service in compose) | Postgres for checkpoints and memories; unset keeps them in memory |
 | `ENVIRONMENT` | `local` | Where the app runs. Only `local` may use the `USER_ID` stand-in; any other value stops start until authentication is configured |
 | `USER_ID` | `local` | The user memories are saved for. Used until authentication exists, and only when `ENVIRONMENT` is `local` |
@@ -307,7 +310,7 @@ the copy it already has.
 
 ### Tracing
 
-Every run of the agent is a trace: the `expand_topics`, `plan`, `search` and `rank` steps, and each model
+Every run of the agent is a trace: the `expand_topics`, `plan`, `search`, `rank` and `remember` steps, and each model
 call with its prompt, answer, token counts and timing.
 
 `tracing.run_config(run_id)` creates the Langfuse client from the settings and returns the

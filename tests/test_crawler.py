@@ -8,7 +8,7 @@ PAGE_JSON = '{"status": "completed", "done": true, "url": "https://example.com/"
 
 def test_fetch_page_reads_the_json_text_of_the_tool_result(monkeypatch):
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
-    seen = {}
+    seen: dict[str, object] = {}
 
     async def fake_call_tool(name, arguments):
         seen.update(name=name, arguments=arguments)

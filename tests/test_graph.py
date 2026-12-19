@@ -160,9 +160,11 @@ def test_saves_each_run_as_a_memory_of_the_user(monkeypatch):
 
     graph.research("langgraph", max_links=10)
 
-    memories = graph.research_graph.store.search(research_namespace("user-42"))
+    store = graph.research_graph.store
+    assert store is not None
+    memories = store.search(research_namespace("user-42"))
     saved = [memory.value for memory in memories if memory.value["topic"] == "langgraph"]
     assert len(saved) == 1
     assert saved[0]["related_topics"] == ["graphs"]
     assert [resource["url"] for resource in saved[0]["resources"]] == ["https://example.com/docs"]
-    assert graph.research_graph.store.search(research_namespace("someone-else")) == []
+    assert store.search(research_namespace("someone-else")) == []

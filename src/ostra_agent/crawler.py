@@ -1,5 +1,8 @@
 import asyncio
 import json
+from collections.abc import Coroutine
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from pydantic import BaseModel
@@ -10,6 +13,8 @@ SERVER = "ostra-crawler"
 
 
 class Page(BaseModel):
+    """One page returned by ostra-crawler's `fetch_page` tool."""
+
     url: str
     done: bool = False
     status: str = ""
@@ -25,6 +30,9 @@ def fetch_page(url: str) -> Page:
     for it. When the page is not ready in time, `done` is False and `markdown` is empty: call again
     with the same URL to keep waiting.
 
+    The MCP call is async. This function runs it on the current thread when no event loop is
+    running, and on a worker thread when a loop is already running (for example inside FastAPI).
+
     Args:
         url: The absolute http or https URL of the page.
 
@@ -33,13 +41,34 @@ def fetch_page(url: str) -> Page:
         an `error` sentence.
 
     Raises:
-        RuntimeError: When `OSTRA_CRAWLER_MCP_URL` is not set.
+        RuntimeError: When `OSTRA_CRAWLER_MCP_URL` is not set, or the crawler answer is not JSON.
         langchain_core.tools.ToolException: When the crawler refuses the request, for example a bad URL.
     """
     if not settings.ostra_crawler_mcp_url:
         raise RuntimeError("Set OSTRA_CRAWLER_MCP_URL to use ostra-crawler")
-    content = asyncio.run(call_tool("fetch_page", {"url": url}))
-    return Page.model_validate(json.loads(text_of(content)))
+    content = _run_sync(call_tool("fetch_page", {"url": url}))
+    try:
+        payload = json.loads(text_of(content))
+    except json.JSONDecodeError as error:
+        raise RuntimeError("ostra-crawler returned a page that is not JSON") from error
+    return Page.model_validate(payload)
+
+
+def _run_sync[T](coro: Coroutine[Any, Any, T]) -> T:
+    """Runs an async call from sync code, even when an event loop is already running.
+
+    Args:
+        coro: The coroutine to run.
+
+    Returns:
+        The coroutine's result.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
 
 
 async def call_tool(name: str, arguments: dict[str, object]) -> object:
@@ -64,7 +93,7 @@ async def call_tool(name: str, arguments: dict[str, object]) -> object:
                 "transport": "streamable_http",
                 "url": str(settings.ostra_crawler_mcp_url),
                 "headers": {"X-Api-Key": settings.ostra_crawler_api_key.get_secret_value()},
-                "timeout": settings.ostra_crawler_timeout,
+                "timeout": float(settings.ostra_crawler_timeout),
             }
         },
         handle_tool_errors=False,
@@ -87,5 +116,9 @@ def text_of(content: object) -> str:
     if isinstance(content, str):
         return content
     blocks = content if isinstance(content, list) else []
-    texts = [block["text"] for block in blocks if isinstance(block, dict) and block.get("type") == "text"]
+    texts = [
+        str(block["text"])
+        for block in blocks
+        if isinstance(block, dict) and block.get("type") == "text" and "text" in block
+    ]
     return "".join(texts)

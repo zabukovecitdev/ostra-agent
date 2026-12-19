@@ -3,6 +3,7 @@ import operator
 from datetime import UTC, datetime
 from typing import Annotated, Any, TypedDict
 from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.store.base import BaseStore
@@ -158,14 +159,18 @@ def remember(state: State, config: RunnableConfig, *, store: BaseStore) -> dict[
     Returns:
         No state update.
     """
-    configurable = config["configurable"]
+    configurable = config.get("configurable") or {}
+    user_id = str(configurable.get("user_id") or settings.user_id)
+    thread_id = configurable.get("thread_id")
+    if not isinstance(thread_id, str) or not thread_id:
+        thread_id = str(uuid4())
     memory = {
         "topic": state["topic"],
         "related_topics": state.get("related_topics", []),
         "resources": [resource.model_dump() for resource in state.get("resources", [])],
         "created_at": datetime.now(UTC).isoformat(),
     }
-    store.put(research_namespace(configurable["user_id"]), configurable["thread_id"], memory)
+    store.put(research_namespace(user_id), thread_id, memory)
     return {}
 
 

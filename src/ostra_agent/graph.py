@@ -54,7 +54,7 @@ def new_run_config() -> RunnableConfig:
 
 
 def build_research_agent(
-    checkpointer: BaseCheckpointSaver, store: BaseStore
+    checkpointer: BaseCheckpointSaver[str], store: BaseStore
 ) -> CompiledStateGraph[State, None, ResearchInput]:
     """Connects the steps from nodes.py into the research graph.
 
