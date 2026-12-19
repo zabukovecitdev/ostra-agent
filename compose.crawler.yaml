@@ -1,0 +1,21 @@
+# Lets the agent read pages through ostra-crawler's MCP endpoint (fetch_page).
+# Start ostra-crawler first (its compose creates the network ostra-mcp), then turn this file on in .env:
+#   COMPOSE_FILE=compose.yaml:compose.crawler.yaml
+#   OSTRA_CRAWLER_API_KEY=<the crawler's DASHBOARD_API_KEY>
+x-crawler-env: &crawler-env
+  OSTRA_CRAWLER_MCP_URL: http://ostra-crawler:8080/mcp
+  OSTRA_CRAWLER_API_KEY: ${OSTRA_CRAWLER_API_KEY:?set OSTRA_CRAWLER_API_KEY in .env}
+
+services:
+  agent:
+    environment: *crawler-env
+    networks: [default, crawler]
+
+  api:
+    environment: *crawler-env
+    networks: [default, crawler]
+
+networks:
+  crawler:
+    name: ostra-mcp
+    external: true
