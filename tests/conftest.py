@@ -5,6 +5,7 @@ os.environ.setdefault("GATEWAY_API_KEY", "test-gateway-key")
 os.environ.setdefault("LANGFUSE_BASE_URL", "http://langfuse.test")
 os.environ.setdefault("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
 os.environ.setdefault("LANGFUSE_SECRET_KEY", "sk-lf-test")
+os.environ.setdefault("ENVIRONMENT", "local")
 
 import pytest
 from langchain_core.runnables import RunnableLambda

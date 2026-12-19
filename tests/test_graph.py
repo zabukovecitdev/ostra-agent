@@ -4,6 +4,7 @@ import pytest
 
 from ostra_agent import graph, nodes
 from ostra_agent.config import settings
+from ostra_agent.memory import research_namespace
 from ostra_agent.models import Pick, RelatedTopics, SearchPlan, Selection
 from ostra_agent.search import SearchHit
 
@@ -150,3 +151,18 @@ def test_stops_when_the_gateway_fails_while_finding_related_topics(monkeypatch):
 
     with pytest.raises(RuntimeError, match="AI gateway unavailable"):
         graph.research("x", max_links=10)
+
+
+def test_saves_each_run_as_a_memory_of_the_user(monkeypatch):
+    monkeypatch.setattr(settings, "user_id", "user-42")
+    results = {"langgraph": [hit("https://example.com/docs", "Docs")]}
+    fake_agent(monkeypatch, [], results, [Pick(index=0, kind="documentation", reason="Official")], ["graphs"])
+
+    graph.research("langgraph", max_links=10)
+
+    memories = graph.research_graph.store.search(research_namespace("user-42"))
+    saved = [memory.value for memory in memories if memory.value["topic"] == "langgraph"]
+    assert len(saved) == 1
+    assert saved[0]["related_topics"] == ["graphs"]
+    assert [resource["url"] for resource in saved[0]["resources"]] == ["https://example.com/docs"]
+    assert graph.research_graph.store.search(research_namespace("someone-else")) == []

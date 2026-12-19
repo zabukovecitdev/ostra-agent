@@ -11,7 +11,8 @@ flowchart TD
     expand_topics --> plan
     plan --> search["search (one per query, in parallel)"]
     search --> rank
-    rank --> END([END])
+    rank --> remember
+    remember --> END([END])
 ```
 
 1. **expand_topics**: the model suggests a few related topics to learn alongside this one. Each is searched later.
@@ -23,6 +24,8 @@ flowchart TD
    (DuckDuckGo-style metasearch, no API key). See [Search](#search).
 4. **rank**: results are de-duplicated, then the model picks the best ones *by index*,
    so it can only return URLs that the search actually found.
+5. **remember**: the run (topic, related topics, resources) is saved as a memory of the user in `USER_ID`.
+   See [Memory](#memory).
 
 ## How the code fits together
 
@@ -33,18 +36,19 @@ so reading them in this order works:
 | --- | --- |
 | `errors.py` | `UserFacingError` and the one-line messages for a gateway or Langfuse connection failure |
 | `config.py` | Validated settings (`pydantic-settings`), read from environment variables and `.env` |
+| `memory.py` | `open_memory()`: the checkpointer and store, in Postgres when `DATABASE_URL` is set, else in memory |
 | `tracing.py` | Langfuse: `start_langfuse()` makes the client, `run_config()` traces a graph run, `flush()` |
 | `prompts.py` | The names of the prompts in Langfuse, and `load_prompt()` which fetches one |
 | `llm.py` | The chat model behind the AI gateway, `ask()`: fill a Langfuse prompt, send it, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `models.py` | The pydantic shapes: `Resource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, and the rank helpers `dedupe()` and `to_resources()` |
+| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `remember`, and the rank helpers `dedupe()` and `to_resources()` |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
 One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
-runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, and returns a list of `Resource`.
+runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, then `remember`, and returns a list of `Resource`.
 
 ## Setup
 
@@ -199,10 +203,27 @@ a missing or invalid value stops the program with one line per problem.
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `ostra-agent-api` listens |
 | `LANGFUSE_BASE_URL` | required | Your Langfuse server: prompts come from it, traces go to it |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
+| `DATABASE_URL` | unset (the `postgres` service in compose) | Postgres for checkpoints and memories; unset keeps them in memory |
+| `ENVIRONMENT` | `local` | Where the app runs. Only `local` may use the `USER_ID` stand-in; any other value stops start until authentication is configured |
+| `USER_ID` | `local` | The user memories are saved for. Used until authentication exists, and only when `ENVIRONMENT` is `local` |
+| `POSTGRES_PASSWORD` | required by compose | Password of the `postgres` service |
 
 All of these can go in `.env`; [`.env.example`](.env.example) lists them.
 `LL_NUM_QUERIES`, `LL_NUM_RELATED_TOPICS`, `LL_RESULTS_PER_QUERY` and `LL_MAX_LINKS` are the old names
 of the `RESEARCH_*` settings. They still work.
+
+## Memory
+
+Each run is checkpointed by its thread id, and when it finishes the `remember` step saves it in the
+LangGraph store under the namespace `("users", USER_ID, "research")`, keyed by the run's thread id.
+Each memory holds the topic, the related topics, the resources and `created_at`.
+
+With `DATABASE_URL` set, both go to Postgres (`PostgresSaver` and `PostgresStore`, tables created on start).
+Without it they stay in memory and are lost when the process ends.
+
+`USER_ID` stands in for a real user until the app has authentication; then the user id will come from the login.
+This stand-in is allowed only when `ENVIRONMENT` is `local` (the default). Names are stripped and lowercased, so ` Local ` still counts as local.
+Any other `ENVIRONMENT` (`staging`, `production`, …) stops the program on start with `Configure authentication for environment '…'`, even if `USER_ID` is set. A static user id is not authentication.
 
 ## The AI gateway
 
@@ -304,6 +325,7 @@ your CA and the public roots read-only and set `SSL_CERT_FILE` to it.
 
 ```bash
 echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env   # once
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env # once
 docker compose build
 docker compose up -d api                      # streaming API on http://localhost:8000 (API_PORT to change)
 docker compose run --rm agent "rust async programming"
@@ -326,7 +348,8 @@ Security:
 
 - **Non-root**: the image runs as UID/GID 10001 with no login shell. The app files are owned by root, so the agent can't change them.
 - **No privilege escalation**: every setuid/setgid bit is removed from the image. Compose also drops all Linux capabilities and sets `no-new-privileges`.
-- The `api`, `agent`, `web` and `searxng` services share the same hardening settings in `compose.yaml`.
+- The `api`, `agent`, `web`, `searxng` and `postgres` services share the same hardening settings in `compose.yaml`.
+  Postgres runs as its image's `postgres` user (UID 70), keeps its data in the `pgdata` volume, and has no published port.
   SearXNG runs as its image's own non-root user (UID 977) with `/etc/searxng` and its cache on tmpfs,
   and `settings.yml` mounted read-only.
 - **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
