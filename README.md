@@ -140,7 +140,9 @@ MOCK_FAIL=langfuse_auth npm run mock-api   # ends each run with that error code,
 ```
 
 When a run fails, the page shows a toast with what went wrong and which setting to check.
-The texts live in `web/src/i18n/`, one file per language (`en.ts`, `sl.ts`). The page picks the
+Every text on the page, the toasts included, lives in `web/src/i18n/`, one file per language
+(`en.ts`, `es.ts`, `de.ts`, `sl.ts`). Texts with a number are small functions that use
+`plural()`, so each language gets its own plural forms. The page picks the
 browser's language and falls back to English; `?lang=sl` in the address forces one. To add a
 language, copy `en.ts`, translate it and add it to `catalogs` in `index.ts`. TypeScript fails the
 build when a language file misses a text.

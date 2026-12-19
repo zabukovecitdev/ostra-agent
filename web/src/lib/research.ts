@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { toErrorCode, type ErrorCode } from '@/i18n'
+import { t, toErrorCode, type ErrorCode, type ResourceKind } from '@/i18n'
 
 /** One link the agent picked, as the API's `result` event sends it. */
 export type Resource = {
   url: string
   title: string
-  kind: string
+  kind: ResourceKind
   reason: string
 }
 
@@ -22,10 +22,6 @@ export type ResearchState =
   | { phase: 'error'; topic: string; steps: Step[]; code: ErrorCode }
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
-
-function plural(n: number, word: string, many = `${word}s`) {
-  return `${n} ${n === 1 ? word : many}`
-}
 
 /**
  * Runs one research request against `GET /research/stream` and folds its
@@ -74,7 +70,7 @@ export function useResearch(maxLinks = 10) {
                 ...s,
                 steps: [
                   ...s.steps,
-                  { id: 'topics', label: `Found ${plural(related.length, 'related topic')}`, tags: related },
+                  { id: 'topics', label: t.steps.relatedTopics(related.length), tags: related },
                 ],
               }
             : s,
@@ -88,7 +84,7 @@ export function useResearch(maxLinks = 10) {
             ? {
                 ...s,
                 total: queries.length,
-                steps: [...s.steps, { id: 'plan', label: `Planned ${plural(queries.length, 'search', 'searches')}` }],
+                steps: [...s.steps, { id: 'plan', label: t.steps.plannedSearches(queries.length) }],
               }
             : s,
         )
@@ -104,7 +100,7 @@ export function useResearch(maxLinks = 10) {
                 total,
                 steps: [
                   ...s.steps,
-                  { id: `search-${done}`, label: `Searched “${query}”`, detail: plural(hits, 'result') },
+                  { id: `search-${done}`, label: t.steps.searched(query), detail: t.steps.results(hits) },
                 ],
               }
             : s,
@@ -120,7 +116,7 @@ export function useResearch(maxLinks = 10) {
                 phase: 'done',
                 topic,
                 resources,
-                steps: [...s.steps, { id: 'rank', label: `Picked the best ${plural(resources.length, 'link')}` }],
+                steps: [...s.steps, { id: 'rank', label: t.steps.pickedLinks(resources.length) }],
               }
             : s,
         )

@@ -1,6 +1,54 @@
-import type { Messages } from './types'
+import { plural, type Messages } from './types'
 
 export const sl: Messages = {
+  pageTitle: 'Raziskovanje',
+  topicLabel: 'Tema',
+  placeholder: 'Kaj se želiš naučiti?',
+  search: 'Išči',
+  searching: 'Iščem…',
+  intro: 'Vpiši katero koli temo in agent bo na spletu poiskal najboljše članke in dokumentacijo za učenje.',
+  stages: {
+    exploring: 'Iščem sorodne teme',
+    planning: 'Načrtujem iskanja',
+    searching: 'Iščem po spletu',
+    searchingProgress: (done, total) => `Iščem po spletu · ${done} od ${total}`,
+    ranking: 'Izbiram najboljše povezave',
+  },
+  steps: {
+    relatedTopics: (n) =>
+      plural('sl', n, {
+        one: 'Najdena {n} sorodna tema',
+        two: 'Najdeni {n} sorodni temi',
+        few: 'Najdene {n} sorodne teme',
+        other: 'Najdenih {n} sorodnih tem',
+      }),
+    plannedSearches: (n) =>
+      plural('sl', n, {
+        one: 'Načrtovano {n} iskanje',
+        two: 'Načrtovani {n} iskanji',
+        few: 'Načrtovana {n} iskanja',
+        other: 'Načrtovanih {n} iskanj',
+      }),
+    searched: (query) => `Poiskano „${query}“`,
+    results: (n) => plural('sl', n, { one: '{n} zadetek', two: '{n} zadetka', few: '{n} zadetki', other: '{n} zadetkov' }),
+    pickedLinks: (n) =>
+      plural('sl', n, {
+        one: 'Izbrana najboljša povezava',
+        two: 'Izbrani najboljši {n} povezavi',
+        few: 'Izbrane najboljše {n} povezave',
+        other: 'Izbranih najboljših {n} povezav',
+      }),
+  },
+  relatedTopicsLabel: 'Sorodne teme',
+  kinds: {
+    documentation: 'Dokumentacija',
+    tutorial: 'Vodič',
+    article: 'Članek',
+    course: 'Tečaj',
+    video: 'Video',
+    reference: 'Referenca',
+    other: 'Drugo',
+  },
   somethingWentWrong: 'Prišlo je do napake.',
   closeToast: 'Zapri',
   errors: {

@@ -1,14 +1,16 @@
+import { de } from './de'
 import { en } from './en'
+import { es } from './es'
 import { sl } from './sl'
 import { errorCodes, type ErrorCode, type Messages } from './types'
 
-export type { ErrorCode, Messages } from './types'
+export type { ErrorCode, Messages, ResourceKind } from './types'
 
 /**
  * The languages the page speaks. To add one, copy `en.ts`, translate the
  * texts and add it here. The first one is the fallback.
  */
-const catalogs: Record<string, Messages> = { en, sl }
+const catalogs: Record<string, Messages> = { en, es, de, sl }
 
 /**
  * Picks the language: `?lang=sl` in the address wins, then the browser's

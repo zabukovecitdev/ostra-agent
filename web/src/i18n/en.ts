@@ -1,6 +1,36 @@
-import type { Messages } from './types'
+import { plural, type Messages } from './types'
 
 export const en: Messages = {
+  pageTitle: 'Research',
+  topicLabel: 'Topic',
+  placeholder: 'What do you want to learn?',
+  search: 'Search',
+  searching: 'Searching…',
+  intro: 'Name any topic and the agent searches the web for the best articles and documentation to learn it.',
+  stages: {
+    exploring: 'Finding related topics',
+    planning: 'Planning searches',
+    searching: 'Searching the web',
+    searchingProgress: (done, total) => `Searching the web · ${done} of ${total}`,
+    ranking: 'Picking the best links',
+  },
+  steps: {
+    relatedTopics: (n) => plural('en', n, { one: 'Found {n} related topic', other: 'Found {n} related topics' }),
+    plannedSearches: (n) => plural('en', n, { one: 'Planned {n} search', other: 'Planned {n} searches' }),
+    searched: (query) => `Searched “${query}”`,
+    results: (n) => plural('en', n, { one: '{n} result', other: '{n} results' }),
+    pickedLinks: (n) => plural('en', n, { one: 'Picked the best link', other: 'Picked the best {n} links' }),
+  },
+  relatedTopicsLabel: 'Related topics',
+  kinds: {
+    documentation: 'Documentation',
+    tutorial: 'Tutorial',
+    article: 'Article',
+    course: 'Course',
+    video: 'Video',
+    reference: 'Reference',
+    other: 'Other',
+  },
   somethingWentWrong: 'Something went wrong.',
   closeToast: 'Close',
   errors: {
