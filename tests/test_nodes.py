@@ -625,7 +625,7 @@ def test_write_answer_drops_steps_without_valid_citations(fake_model):
     assert result.next_topics == ["tokio"]
 
 
-def test_write_answer_returns_no_answer_when_downgraded_guide_overview_has_no_citations(
+def test_write_answer_returns_no_answer_when_too_few_cited_steps_remain_and_overview_is_uncited(
     fake_model,
 ):
     fake_model(
@@ -645,6 +645,52 @@ def test_write_answer_returns_no_answer_when_downgraded_guide_overview_has_no_ci
         {
             "topic": "learn rust async",
             "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
+    )
+
+    assert result == {"answer": None}
+
+
+def test_write_answer_returns_no_answer_when_summary_overview_text_is_blank(fake_model):
+    fake_model(
+        Answer(
+            format="summary",
+            overview=Overview(text="   ", sources=[1]),
+            steps=[],
+            next_topics=["next"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "what is tokio",
+            "page_notes": [page_notes(1)],
+            "related_topics": ["async"],
+        }
+    )
+
+    assert result == {"answer": None}
+
+
+def test_write_answer_returns_no_answer_when_guide_overview_text_is_blank(fake_model):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="", sources=[1]),
+            steps=[
+                GuideStep(title="One", explanation="First.", try_this="", sources=[1]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[1]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[1]),
+            ],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1)],
             "related_topics": ["tokio"],
         }
     )

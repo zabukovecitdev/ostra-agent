@@ -211,10 +211,9 @@ def test_cli_prints_json_from_a_stubbed_run(
 
     assert main() == 0
     payload = json.loads(capsys.readouterr().out)
-    assert "resources" in payload
-    assert payload["resources"]
-    assert payload["resources"][0]["url"].startswith("https://")
-    assert "answer" in payload
+    assert isinstance(payload, list)
+    assert payload
+    assert payload[0]["url"].startswith("https://")
 
 
 def test_cli_startup_fails_outside_local_even_with_user_id(tmp_path: Path) -> None:

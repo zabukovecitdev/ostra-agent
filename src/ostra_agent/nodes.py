@@ -337,17 +337,17 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
 
     Returns:
         A cleaned answer, or None when the draft cannot be kept with real citations.
-        The overview must cite at least one real note index for both guides and
-        summaries. A guide keeps three to seven steps that each cite at least one
-        real note index. Steps with no valid citation are dropped before the
-        seven-step cap. A short guide is not rewritten as a summary, because the
-        overview was written for steps that are no longer shown.
+        The overview must have non-empty text and cite at least one real note index
+        for both guides and summaries. A guide keeps three to seven steps that each
+        cite at least one real note index. Steps with no valid citation are dropped
+        before the seven-step cap. A short guide is not rewritten as a summary,
+        because the overview was written for steps that are no longer shown.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
         sources=keep_source_indexes(draft.overview.sources, allowed),
     )
-    if not overview.sources:
+    if not overview.text or not overview.sources:
         return None
     steps: list[GuideStep] = []
     if draft.format == "guide":
@@ -371,7 +371,7 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
             return None
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
     if not next_topics:
-        next_topics = [topic for topic in related_topics if topic]
+        next_topics = [topic.strip() for topic in related_topics if topic and topic.strip()]
     return Answer(
         format=draft.format,
         overview=overview,

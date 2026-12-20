@@ -112,9 +112,10 @@ Choose the format:
   Write an overview of 2 to 4 sentences and no steps.
 
 Rules:
-- overview.text: short intro for a guide, or the full summary for a summary.
-- overview.sources and each step's sources: 1-based indexes from the notes above.
-  Only use indexes that appear there. Prefer the most relevant ones.
+- overview.text: short intro for a guide, or the full summary for a summary. Never leave it empty.
+- overview.sources: cite at least one 1-based index from the notes above.
+- Each guide step's sources: cite at least one 1-based index from the notes above.
+- Only use indexes that appear in the notes. Prefer the most relevant ones.
 - next_topics: a few related things to learn next (empty list if none).
 - Output only JSON matching the given schema."""
 

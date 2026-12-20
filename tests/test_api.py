@@ -298,5 +298,62 @@ def test_stream_writes_summary_for_what_is_query(fake_agent, monkeypatch):
     assert 99 not in answer["overview"]["sources"]
 
 
+def test_stream_keeps_links_when_write_answer_returns_no_answer(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+    monkeypatch.setattr(settings, "max_sources", 2)
+    page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
+    monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
+
+    working_ask = nodes.ask
+
+    def ask_with_uncited_answer(schema, prompt_name, **variables):
+        if schema is Answer:
+            return Answer(
+                format="summary",
+                overview=Overview(text="No usable citations.", sources=[99]),
+                steps=[],
+                next_topics=[],
+            )
+        return working_ask(schema, prompt_name, **variables)
+
+    monkeypatch.setattr(nodes, "ask", ask_with_uncited_answer)
+
+    with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
+        events = parse_sse(response.read().decode())
+
+    types = [event for event, _ in events]
+    assert "result" in types
+    assert "writing" in [data.get("stage") for event, data in events if event == "status"]
+    assert "answer" not in types
+    assert types[-1] == "done"
+    result = next(data for event, data in events if event == "result")
+    assert len(result["resources"]) == 2
+
+
+def test_stream_keeps_links_when_all_fetched_pages_fail(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+    monkeypatch.setattr(settings, "max_sources", 2)
+
+    def fail_fetch(_url):
+        raise RuntimeError("timeout")
+
+    monkeypatch.setattr(nodes, "fetch_page", fail_fetch)
+
+    with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
+        events = parse_sse(response.read().decode())
+
+    types = [event for event, _ in events]
+    assert "result" in types
+    assert "read" in types
+    assert "answer" not in types
+    assert "writing" not in [data.get("stage") for event, data in events if event == "status"]
+    assert types[-1] == "done"
+    result = next(data for event, data in events if event == "result")
+    assert len(result["resources"]) == 2
+    reads = [data for event, data in events if event == "read"]
+    assert reads
+    assert all(not data["ok"] for data in reads)
+
+
 def sentence_count(text: str) -> int:
     return len([part for part in text.replace("?", ".").replace("!", ".").split(".") if part.strip()])

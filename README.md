@@ -11,7 +11,10 @@ flowchart TD
     expand_topics --> plan
     plan --> search["search (one per query, in parallel)"]
     search --> rank
-    rank --> remember
+    rank --> fetch_sources
+    fetch_sources --> extract_notes
+    extract_notes --> write_answer
+    write_answer --> remember
     remember --> END([END])
 ```
 
@@ -51,10 +54,11 @@ so reading them in this order works:
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
-One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
+One request, start to finish: `cli.py` calls `research_run()` (or `api.py` calls `research_graph.stream()`), the graph
 runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, then `fetch_sources`
 (when ostra-crawler is configured), then `extract_notes`, then `write_answer` (a guide or short summary with
-citations), then `remember`, and returns a list of `Resource`.
+citations), then `remember`. The CLI prints the answer in text mode, then the ranked links. With `--json`,
+stdout stays a JSON array of resources. The Python helper `research()` still returns only the list of `Resource`.
 
 ## Setup
 
@@ -107,11 +111,11 @@ Events arrive in this order:
 | `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set |
 | `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
 | `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
-| `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, after writing (same condition). Source indexes match the numbered links in `result` |
+| `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result` |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
 
-Clients can show the links as soon as `result` arrives. The `answer` event comes later, after reading and writing, and always before `done`.
+Clients can show the links as soon as `result` arrives. The `writing` status means notes exist and writing is in progress. The `answer` event comes later only when writing succeeded, and always before `done`.
 
 The `code` of an `error` event says what kind of problem it is, so the web page can show its own
 text in the reader's language. The `message` is the same English line the CLI prints.
