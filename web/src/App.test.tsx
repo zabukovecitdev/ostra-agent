@@ -15,7 +15,7 @@ vi.mock('@/lib/research', async () => {
   }
 })
 
-import App, { Results, SOURCE_PREVIEW_COUNT, Steps } from './App'
+import App, { Results, SOURCE_PREVIEW_COUNT, Steps, sourcesExpandedForCite } from './App'
 
 const resource: Resource = {
   url: 'https://example.com/docs',
@@ -116,7 +116,7 @@ describe('App static markup', () => {
     expect(html).toContain('Start here.')
     // Inline citation pills show the number only; out-of-range indexes stay hidden.
     expect(html).toContain(`aria-label="${t.citationLabel(1)}"`)
-    expect(html).toMatch(/>1</)
+    expect(html).toMatch(new RegExp(`aria-label="${t.citationLabel(1)}"[^>]*>1<`))
     expect(html).not.toContain('[1]')
     expect(html).not.toContain(`aria-label="${t.citationLabel(99)}"`)
     expect(html).not.toContain(`aria-label="${t.citationLabel(5)}"`)
@@ -334,6 +334,9 @@ describe('Results disclosure', () => {
     expect(collapsed).toContain('id="source-5"')
     expect(collapsed).not.toContain('id="source-6"')
     expect(collapsed).toContain('aria-expanded="false"')
+    expect(collapsed).toContain('aria-controls="source-list"')
+    expect(collapsed).toContain('id="source-list"')
+    expect(collapsed).toContain('border-t')
 
     const expanded = renderToStaticMarkup(
       createElement(Results, {
@@ -346,5 +349,40 @@ describe('Results disclosure', () => {
     expect(expanded).toContain(t.showFewerSources)
     expect(expanded).toContain('id="source-8"')
     expect(expanded).toContain('aria-expanded="true"')
+    // Expanded rows stay visible immediately — no staggered fade-up on each row.
+    expect(expanded).not.toMatch(/id="source-8"[^>]*fade-up/)
+  })
+
+  it('hides the show-all control when there are exactly five sources', () => {
+    const resources = manyResources(SOURCE_PREVIEW_COUNT)
+    const html = renderToStaticMarkup(
+      createElement(Results, {
+        resources,
+        highlight: null,
+        expanded: false,
+        onExpandedChange: () => {},
+      }),
+    )
+    expect(html).toContain('id="source-5"')
+    expect(html).not.toContain(t.showAllSources(SOURCE_PREVIEW_COUNT))
+    expect(html).not.toContain('aria-expanded')
+  })
+
+  it('opens the compact list when a citation targets a source past the first five', () => {
+    const resources = manyResources(8)
+    expect(sourcesExpandedForCite(5)).toBe(false)
+    expect(sourcesExpandedForCite(6)).toBe(true)
+    expect(sourcesExpandedForCite(8)).toBe(true)
+
+    const afterCite = renderToStaticMarkup(
+      createElement(Results, {
+        resources,
+        highlight: { index: 8, key: 1 },
+        expanded: sourcesExpandedForCite(8),
+        onExpandedChange: () => {},
+      }),
+    )
+    expect(afterCite).toContain('id="source-8"')
+    expect(afterCite).toContain(t.showFewerSources)
   })
 })

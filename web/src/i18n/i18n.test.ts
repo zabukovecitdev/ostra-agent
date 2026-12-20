@@ -94,7 +94,8 @@ describe('catalogs', () => {
 
   it('uses Slovenian plurals for show-all sources', () => {
     expect(sl.showAllSources(1)).toBe('Prikaži 1 vir')
-    expect(sl.showAllSources(2)).toBe('Prikaži oba vira')
+    expect(sl.showAllSources(2)).toBe('Prikaži oba 2 vira')
+    expect(sl.showAllSources(102)).toBe('Prikaži oba 102 vira')
     expect(sl.showAllSources(3)).toBe('Prikaži vse 3 vire')
     expect(sl.showAllSources(10)).toBe('Prikaži vseh 10 virov')
   })

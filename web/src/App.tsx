@@ -21,6 +21,11 @@ import { cn } from '@/lib/utils'
 /** How many sources show before the "show all" control. */
 export const SOURCE_PREVIEW_COUNT = 5
 
+/** True when a citation targets a source that is hidden in the compact list. */
+export function sourcesExpandedForCite(index: number, previewCount = SOURCE_PREVIEW_COUNT): boolean {
+  return index > previewCount
+}
+
 // useLayoutEffect warns under renderToStaticMarkup. On the server, useEffect is enough
 // because the highlight class only matters after the page is interactive in the browser.
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
@@ -107,8 +112,15 @@ export default function App() {
           </div>
         </form>
 
-        {/* Remount per topic so source expand / highlight state does not carry over. */}
-        {!idle && <Progress key={state.topic} state={state} onSearchTopic={searchTopic} />}
+        {/* Remount per topic and per run so expand / highlight state does not carry over,
+            including a second search for the same topic. */}
+        {!idle && (
+          <Progress
+            key={`${state.topic}:${running ? 'running' : 'settled'}`}
+            state={state}
+            onSearchTopic={searchTopic}
+          />
+        )}
       </div>
       <Toaster
         closeButton
@@ -131,6 +143,8 @@ function Progress({
   const running = state.phase === 'running'
   const [highlight, setHighlight] = useState<SourceHighlight | null>(null)
   const [sourcesExpanded, setSourcesExpanded] = useState(false)
+  // Scroll only for a citation click, not when the user toggles the list by hand.
+  const pendingScrollRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (highlight === null) return
@@ -140,14 +154,17 @@ function Progress({
 
   // Scroll after expand so a hidden source is in the DOM before we jump to it.
   useIsomorphicLayoutEffect(() => {
-    if (highlight === null) return
-    const el = document.getElementById(`source-${highlight.index}`)
+    const index = pendingScrollRef.current
+    if (index === null) return
+    const el = document.getElementById(`source-${index}`)
     if (!el) return
+    pendingScrollRef.current = null
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [highlight, sourcesExpanded])
 
   function goToSource(index: number) {
-    if (index > SOURCE_PREVIEW_COUNT) setSourcesExpanded(true)
+    if (sourcesExpandedForCite(index)) setSourcesExpanded(true)
+    pendingScrollRef.current = index
     // A new key restarts the highlight timer and CSS animation for a repeated click.
     setHighlight((prev) => nextSourceHighlight(prev, index))
   }
@@ -386,7 +403,7 @@ export function Citations({
           key={index}
           type="button"
           onClick={() => onCite(index)}
-          className="bg-brand-soft text-brand-soft-foreground hover:bg-brand hover:text-brand-foreground focus-visible:ring-brand inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="bg-brand-soft text-brand-soft-foreground hover:bg-brand hover:text-brand-foreground focus-visible:ring-brand inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] px-1.5 text-[11px] font-semibold tabular-nums transition-colors focus-visible:ring-2 focus-visible:outline-none"
           aria-label={t.citationLabel(index)}
         >
           {index}
@@ -460,6 +477,7 @@ function SourceHighlightFrame({
  * Compact source list: number badge, title (max 2 lines), domain · type.
  * Descriptions are omitted so each row stays short. The first
  * SOURCE_PREVIEW_COUNT rows show by default; the rest open on demand.
+ * Rows do not use staggered fade-up, so an expand-and-highlight stays visible.
  */
 export function Results({
   resources,
@@ -474,73 +492,71 @@ export function Results({
 }) {
   const canCollapse = resources.length > SOURCE_PREVIEW_COUNT
   const visible = expanded || !canCollapse ? resources : resources.slice(0, SOURCE_PREVIEW_COUNT)
+  const listId = 'source-list'
 
   return (
-    <div className="mt-10 w-full">
+    <div className="fade-up mt-10 w-full">
       <h2 className="text-muted-foreground mb-3 text-xs font-medium tracking-wide uppercase">
         {t.sourcesHeading(resources.length)}
       </h2>
-      <ol className="border-border bg-card divide-border w-full divide-y overflow-hidden rounded-xl border">
-        {visible.map((r, i) => {
-          // Visible rows always start at source 1, so the list index matches the citation number.
-          const index = i + 1
-          const active = highlight?.index === index
-          const title = r.title || r.url
-          const kind = r.kind && r.kind !== 'other' ? kindLabel(t.kinds, r.kind) : null
-          return (
-            <li
-              key={r.url}
-              id={`source-${index}`}
-              className="fade-up scroll-mt-24"
-              style={{ animationDelay: `${150 + i * 70}ms` }}
-            >
-              {/* Highlight lives on an inner node so it does not share fade-up's animation. */}
-              <SourceHighlightFrame active={active} flashKey={active ? highlight.key : 0}>
-                <a
-                  href={r.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:bg-brand-highlight/60 focus-visible:ring-brand flex gap-3 px-3.5 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <span
-                    className="bg-brand-soft text-brand-soft-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums"
-                    aria-hidden
+      <div className="border-border bg-card overflow-hidden rounded-xl border">
+        <ol id={listId} className="divide-border w-full divide-y">
+          {visible.map((r, i) => {
+            // Visible rows always start at source 1, so the list index matches the citation number.
+            const index = i + 1
+            const active = highlight?.index === index
+            const title = r.title || r.url
+            const kind = r.kind && r.kind !== 'other' ? kindLabel(t.kinds, r.kind) : null
+            return (
+              <li key={r.url} id={`source-${index}`} className="scroll-mt-24">
+                <SourceHighlightFrame active={active} flashKey={active ? highlight.key : 0}>
+                  <a
+                    href={r.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:bg-brand-highlight/60 focus-visible:ring-brand flex gap-3 px-3.5 py-2.5 transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
                   >
-                    {index}
-                  </span>
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-foreground line-clamp-2 text-sm leading-snug font-semibold" title={title}>
-                      {title}
-                      <span className="sr-only">{t.opensInNewTab}</span>
+                    <span
+                      className="bg-brand-soft text-brand-soft-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums"
+                      aria-hidden
+                    >
+                      {index}
                     </span>
-                    <span className="text-muted-foreground truncate text-xs">
-                      {hostname(r.url)}
-                      {kind && (
-                        <>
-                          <span aria-hidden> · </span>
-                          {kind}
-                        </>
-                      )}
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-foreground line-clamp-2 text-sm leading-snug font-semibold" title={title}>
+                        {title}
+                        <span className="sr-only">{t.opensInNewTab}</span>
+                      </span>
+                      <span className="text-muted-foreground truncate text-xs">
+                        {hostname(r.url)}
+                        {kind && (
+                          <>
+                            <span aria-hidden> · </span>
+                            {kind}
+                          </>
+                        )}
+                      </span>
                     </span>
-                  </span>
-                </a>
-              </SourceHighlightFrame>
-            </li>
-          )
-        })}
-      </ol>
-      {canCollapse && (
-        <div className="mt-3 flex justify-center">
-          <button
-            type="button"
-            className="text-brand hover:text-brand/80 focus-visible:ring-brand rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
-            aria-expanded={expanded}
-            onClick={() => onExpandedChange(!expanded)}
-          >
-            {expanded ? t.showFewerSources : t.showAllSources(resources.length)}
-          </button>
-        </div>
-      )}
+                  </a>
+                </SourceHighlightFrame>
+              </li>
+            )
+          })}
+        </ol>
+        {canCollapse && (
+          <div className="border-border border-t">
+            <button
+              type="button"
+              className="text-brand hover:text-brand/80 focus-visible:ring-brand w-full px-3.5 py-2.5 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
+              aria-expanded={expanded}
+              aria-controls={listId}
+              onClick={() => onExpandedChange(!expanded)}
+            >
+              {expanded ? t.showFewerSources : t.showAllSources(resources.length)}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
