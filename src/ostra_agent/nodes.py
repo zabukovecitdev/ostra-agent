@@ -1,3 +1,4 @@
+import contextvars
 import logging
 import operator
 from collections.abc import Callable
@@ -242,7 +243,12 @@ def extract_notes(state: State) -> dict[str, Any]:
     notes: list[PageNotes] = []
     shared_errors: list[tuple[int, UserFacingError]] = []
     with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
-        futures = {pool.submit(notes_from_page, topic, source): source for source in sources}
+        # Each worker needs its own copy of the calling thread's contextvars so LangGraph's
+        # runnable config and the Langfuse callback stay attached to the model calls.
+        futures = {
+            pool.submit(contextvars.copy_context().run, notes_from_page, topic, source): source
+            for source in sources
+        }
         for future in as_completed(futures):
             try:
                 page_notes = future.result()

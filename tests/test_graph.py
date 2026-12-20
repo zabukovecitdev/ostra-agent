@@ -4,6 +4,7 @@ import pytest
 
 from ostra_agent import graph, nodes
 from ostra_agent.config import settings
+from ostra_agent.crawler import Page
 from ostra_agent.memory import research_namespace
 from ostra_agent.models import NotesContent, Pick, RelatedTopics, SearchPlan, Selection
 from ostra_agent.search import SearchHit
@@ -170,3 +171,55 @@ def test_saves_each_run_as_a_memory_of_the_user(monkeypatch):
     assert saved[0]["related_topics"] == ["graphs"]
     assert [resource["url"] for resource in saved[0]["resources"]] == ["https://example.com/docs"]
     assert store.search(research_namespace("someone-else")) == []
+
+
+def test_fetches_pages_then_extracts_notes_with_crawler_configured(monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+    monkeypatch.setattr(settings, "max_sources", 2)
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    note_urls: list[str] = []
+
+    def fake_fetch_page(url):
+        return Page(url=url, done=True, status="completed", markdown=f"# {url}")
+
+    results = {
+        "rust": [
+            hit("https://a.com/docs", "Docs"),
+            hit("https://a.com/guide", "Guide"),
+        ]
+    }
+    picks = [
+        Pick(index=0, kind="documentation", reason="Official"),
+        Pick(index=1, kind="tutorial", reason="Hands on"),
+    ]
+    fake_agent(monkeypatch, [], results, picks)
+    working_ask = nodes.ask  # type: ignore[attr-defined]
+
+    def ask_and_record(schema, prompt_name, **variables):
+        if schema is NotesContent:
+            note_urls.append(str(variables["url"]))
+            return NotesContent(
+                summary=f"notes for {variables['title']}",
+                key_points=["point"],
+                steps=[],
+                pitfalls=[],
+            )
+        return working_ask(schema, prompt_name, **variables)
+
+    monkeypatch.setattr(nodes, "ask", ask_and_record)
+    monkeypatch.setattr(nodes, "fetch_page", fake_fetch_page)
+
+    result = graph.research_graph.invoke(
+        {"topic": "rust", "max_links": 2},
+        config=graph.new_run_config(),
+    )
+
+    assert [resource.url for resource in result["resources"]] == [
+        "https://a.com/docs",
+        "https://a.com/guide",
+    ]
+    assert [source.index for source in result["fetched_sources"]] == [1, 2]
+    assert all(source.markdown.startswith("# ") for source in result["fetched_sources"])
+    assert [notes.index for notes in result["page_notes"]] == [1, 2]
+    assert [notes.summary for notes in result["page_notes"]] == ["notes for Docs", "notes for Guide"]
+    assert sorted(note_urls) == ["https://a.com/docs", "https://a.com/guide"]

@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from ostra_agent.config import settings
@@ -380,6 +382,36 @@ def test_extract_notes_trims_lists_longer_than_five(fake_model):
 
 def test_short_list_removes_blank_items():
     assert short_list([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
+
+
+def test_extract_notes_sorts_successful_notes_by_source_index(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    started: list[str] = []
+    release_slow = threading.Event()
+
+    def fake_ask(schema, prompt_name, **variables):
+        started.append(variables["url"])
+        if variables["url"].endswith("/slow"):
+            assert release_slow.wait(timeout=2)
+        else:
+            release_slow.set()
+        return NotesContent(summary=variables["title"], key_points=[], steps=[], pitfalls=[])
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    result = extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [
+                fetched(2, "https://a.com/fast", "Fast", markdown="# fast"),
+                fetched(1, "https://a.com/slow", "Slow", markdown="# slow"),
+            ],
+        }
+    )["page_notes"]
+
+    assert [notes.index for notes in result] == [1, 2]
+    assert [notes.summary for notes in result] == ["Slow", "Fast"]
+    assert set(started) == {"https://a.com/fast", "https://a.com/slow"}
 
 
 def test_notes_from_page_keeps_the_source_index(fake_model):

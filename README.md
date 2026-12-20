@@ -201,7 +201,7 @@ a missing or invalid value stops the program with one line per problem.
 | `RESEARCH_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `RESEARCH_MAX_LINKS` | `10` | Links returned |
 | `RESEARCH_MAX_SOURCES` | `5` | Top ranked pages to read through ostra-crawler after ranking |
-| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once |
+| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once, and how many note-extraction model calls to run at once |
 | `RESEARCH_MAX_PAGE_CHARS` | `15000` | Max Markdown characters sent to the model when extracting notes from one page |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
@@ -283,13 +283,14 @@ LANGFUSE_SECRET_KEY=sk-lf-...
 
 ### Prompts
 
-The agent uses three text prompts, each in the version labelled `production`:
+The agent uses four text prompts, each in the version labelled `production`:
 
 | Name | Used by | Variables |
 | --- | --- | --- |
 | `related-topics` | `expand_topics` | `{{topic}}`, `{{k}}` (how many topics) |
 | `plan-queries` | `plan` | `{{topic}}`, `{{k}}` (how many queries) |
 | `rank-results` | `rank` | `{{topic}}`, `{{candidates}}` (the numbered search results), `{{k}}` (how many links) |
+| `extract-notes` | `extract_notes` | `{{topic}}`, `{{title}}`, `{{url}}`, `{{markdown}}` (page text, may be cut short) |
 
 To create them, run this once on the host. The script is not in the Docker image, so
 `docker compose run` cannot run it:
