@@ -543,6 +543,8 @@ export function GuideView({
   )
 }
 
+type GuideNavButton = 'prev' | 'next'
+
 function GuideStepNav({
   current,
   total,
@@ -555,21 +557,59 @@ function GuideStepNav({
   const prevRef = useRef<HTMLButtonElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const activeDotRef = useRef<HTMLButtonElement>(null)
+  // Remembers which nav control the user just activated (click, Enter/Space, or arrow
+  // while that button is focused). Chrome may move focus to <body> after disable.
+  const activatedNavRef = useRef<GuideNavButton | null>(null)
 
-  // When Next/Previous becomes disabled under focus, the browser drops focus and
-  // arrow keys stop reaching the guide. Move focus to an enabled control instead.
-  useEffect(() => {
-    const focused = document.activeElement
-    if (!(focused instanceof HTMLButtonElement) || !focused.disabled) return
-    if (focused === nextRef.current && prevRef.current && !prevRef.current.disabled) {
-      prevRef.current.focus()
-      return
+  function activate(which: GuideNavButton, index: number) {
+    activatedNavRef.current = which
+    onGoTo(index)
+  }
+
+  function markActivated(which: GuideNavButton) {
+    return (event: KeyboardEvent<HTMLButtonElement>) => {
+      // Arrow keys bubble to GuideView; record which button had focus when they fire.
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        activatedNavRef.current = which
+      }
     }
-    if (focused === prevRef.current && nextRef.current && !nextRef.current.disabled) {
+  }
+
+  function handoffFromDisabledNav(which: GuideNavButton) {
+    const activated = which === 'next' ? nextRef.current : prevRef.current
+    if (!activated?.disabled) return false
+
+    const focused = document.activeElement
+    const onActivated = focused === activated
+    const onBody = focused === document.body || focused === document.documentElement
+    // Leave focus alone if the user already moved somewhere else in the page.
+    if (!onActivated && !onBody) return false
+
+    if (which === 'next' && prevRef.current && !prevRef.current.disabled) {
+      prevRef.current.focus()
+      return true
+    }
+    if (which === 'prev' && nextRef.current && !nextRef.current.disabled) {
       nextRef.current.focus()
-      return
+      return true
     }
     activeDotRef.current?.focus()
+    return true
+  }
+
+  // Layout runs before paint; rAF + timeout cover Chrome moving focus to <body> after disable.
+  useIsomorphicLayoutEffect(() => {
+    const which = activatedNavRef.current
+    if (!which) return
+    activatedNavRef.current = null
+
+    handoffFromDisabledNav(which)
+    const frame = window.requestAnimationFrame(() => handoffFromDisabledNav(which))
+    const timer = window.setTimeout(() => handoffFromDisabledNav(which), 0)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
   }, [current])
 
   return (
@@ -578,7 +618,8 @@ function GuideStepNav({
         ref={prevRef}
         type="button"
         disabled={current === 0}
-        onClick={() => onGoTo(current - 1)}
+        onClick={() => activate('prev', current - 1)}
+        onKeyDown={markActivated('prev')}
         className="border-border bg-card text-foreground hover:bg-muted focus-visible:ring-brand rounded-full border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
       >
         {t.previousStep}
@@ -616,7 +657,8 @@ function GuideStepNav({
         ref={nextRef}
         type="button"
         disabled={current === total - 1}
-        onClick={() => onGoTo(current + 1)}
+        onClick={() => activate('next', current + 1)}
+        onKeyDown={markActivated('next')}
         className="bg-brand text-brand-foreground hover:bg-brand/90 focus-visible:ring-brand rounded-full px-3.5 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
       >
         {t.nextStep}

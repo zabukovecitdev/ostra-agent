@@ -705,6 +705,24 @@ describe('GuideView', () => {
     expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
     expect(screen.getByText('Learn basics')).toBeTruthy()
   })
+
+  it('keeps arrow keys working after Previous becomes disabled on the first step', async () => {
+    const user = userEvent.setup()
+    render(createElement(GuideView, { ...guideProps, defaultStepIndex: 1 }))
+
+    const prev = screen.getByRole('button', { name: t.previousStep })
+    prev.focus()
+    await user.click(prev)
+
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    expect((screen.getByRole('button', { name: t.previousStep }) as HTMLButtonElement).disabled).toBe(true)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t.nextStep }))
+
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+  })
+
 })
 
 describe('guide search resets one-step view', () => {
