@@ -629,7 +629,9 @@ def test_write_answer_drops_steps_without_valid_citations(fake_model):
     assert result.next_topics == ["tokio"]
 
 
-def test_write_answer_turns_guide_into_summary_when_too_few_cited_steps_remain(fake_model):
+def test_write_answer_returns_no_answer_when_downgraded_guide_overview_has_no_citations(
+    fake_model,
+):
     fake_model(
         Answer(
             format="guide",
@@ -649,20 +651,16 @@ def test_write_answer_turns_guide_into_summary_when_too_few_cited_steps_remain(f
             "page_notes": [page_notes(1), page_notes(3)],
             "related_topics": ["tokio"],
         }
-    )["answer"]
+    )
 
-    assert result is not None
-    assert result.format == "summary"
-    assert result.overview.sources == []
-    assert result.steps == []
-    assert result.next_topics == ["tokio"]
+    assert result == {"answer": None}
 
 
-def test_write_answer_turns_a_short_guide_into_a_summary(fake_model):
+def test_write_answer_returns_no_answer_when_a_guide_has_too_few_cited_steps(fake_model):
     fake_model(
         Answer(
             format="guide",
-            overview=Overview(text="Too few steps.", sources=[1]),
+            overview=Overview(text="Too few steps for a guide.", sources=[1]),
             steps=[GuideStep(title="Only", explanation="One step.", try_this="", sources=[1])],
             next_topics=[],
         )
@@ -674,9 +672,46 @@ def test_write_answer_turns_a_short_guide_into_a_summary(fake_model):
             "page_notes": [page_notes(1)],
             "related_topics": ["tokio"],
         }
+    )
+
+    assert result == {"answer": None}
+
+
+def test_write_answer_filters_uncited_steps_before_the_seven_step_cap(fake_model):
+    steps = [
+        GuideStep(title="Bad one", explanation="Drop.", try_this="", sources=[99]),
+        GuideStep(title="Bad two", explanation="Drop.", try_this="", sources=[]),
+        GuideStep(title="Bad three", explanation="Drop.", try_this="", sources=[88]),
+        GuideStep(title="Bad four", explanation="Drop.", try_this="", sources=[50]),
+        GuideStep(title="Bad five", explanation="Drop.", try_this="", sources=[77]),
+        GuideStep(title="Keep one", explanation="First good.", try_this="", sources=[1]),
+        GuideStep(title="Keep two", explanation="Second good.", try_this="", sources=[3]),
+        GuideStep(title="Keep three", explanation="Third good.", try_this="", sources=[1]),
+        GuideStep(title="Keep four", explanation="Fourth good.", try_this="", sources=[3]),
+    ]
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="A guide with late valid steps.", sources=[1]),
+            steps=steps,
+            next_topics=["next"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
     )["answer"]
 
     assert result is not None
-    assert result.format == "summary"
-    assert result.steps == []
-    assert result.next_topics == ["tokio"]
+    assert result.format == "guide"
+    assert [step.title for step in result.steps] == [
+        "Keep one",
+        "Keep two",
+        "Keep three",
+        "Keep four",
+    ]
+    assert all(step.sources for step in result.steps)
