@@ -1,9 +1,49 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseAnswer, parseStage, readEventData } from './research'
+import {
+  applyResearchEvent,
+  numberList,
+  parseAnswer,
+  parseStage,
+  readEventData,
+  type Answer,
+  type ResearchState,
+  type Resource,
+} from './research'
 
 function message(data: string): MessageEvent<string> {
   return { data } as MessageEvent<string>
+}
+
+const topic = 'rust async'
+
+const link: Resource = {
+  url: 'https://example.com/a',
+  title: 'A',
+  kind: 'article',
+  reason: 'good',
+}
+
+const summary: Answer = {
+  format: 'summary',
+  overview: { text: 'Tokio is an async runtime.', sources: [1] },
+  steps: [],
+  next_topics: ['Futures'],
+}
+
+function running(partial: Partial<Extract<ResearchState, { phase: 'running' }>> = {}): Extract<
+  ResearchState,
+  { phase: 'running' }
+> {
+  return {
+    phase: 'running',
+    topic,
+    stage: 'exploring',
+    done: 0,
+    total: 0,
+    steps: [],
+    ...partial,
+  }
 }
 
 describe('readEventData', () => {
@@ -31,12 +71,18 @@ describe('parseStage', () => {
   })
 })
 
+describe('numberList', () => {
+  it('keeps positive integers in order and drops duplicates', () => {
+    expect(numberList([1, 2, 2, 1, 3, 0, -1, 1.5, 'x'])).toEqual([1, 2, 3])
+  })
+})
+
 describe('parseAnswer', () => {
   it('parses a guide answer from the SSE payload shape', () => {
     expect(
       parseAnswer({
         format: 'guide',
-        overview: { text: 'Intro.', sources: [1, 2] },
+        overview: { text: 'Intro.', sources: [1, 2, 2] },
         steps: [
           { title: 'One', explanation: 'First.', try_this: 'Try.', sources: [1] },
           { title: 'Two', explanation: 'Second.', try_this: '', sources: [2] },
@@ -76,5 +122,115 @@ describe('parseAnswer', () => {
     expect(parseAnswer(null)).toBeNull()
     expect(parseAnswer({ format: 'guide' })).toBeNull()
     expect(parseAnswer({ format: 'other', overview: { text: 'x', sources: [] } })).toBeNull()
+  })
+})
+
+describe('applyResearchEvent', () => {
+  it('keeps the run open when links arrive, then attaches a late answer and finishes on done', () => {
+    let state: ResearchState = running({ stage: 'ranking' })
+    state = applyResearchEvent(state, topic, { type: 'result', resources: [link] })
+    expect(state).toMatchObject({
+      phase: 'running',
+      resources: [link],
+      stage: 'ranking',
+    })
+    expect(state.phase === 'running' && state.steps.at(-1)?.id).toBe('rank')
+
+    state = applyResearchEvent(state, topic, { type: 'status', stage: 'reading' })
+    state = applyResearchEvent(state, topic, {
+      type: 'read',
+      url: link.url,
+      ok: true,
+      done: 1,
+      total: 1,
+    })
+    state = applyResearchEvent(state, topic, { type: 'status', stage: 'writing' })
+    state = applyResearchEvent(state, topic, { type: 'answer', answer: summary })
+    expect(state).toMatchObject({ phase: 'running', answer: summary, resources: [link] })
+
+    state = applyResearchEvent(state, topic, { type: 'done' })
+    expect(state).toEqual({
+      phase: 'done',
+      topic,
+      steps: expect.any(Array),
+      resources: [link],
+      answer: summary,
+    })
+  })
+
+  it('finishes with links only when there is no answer', () => {
+    let state: ResearchState = running({ stage: 'ranking' })
+    state = applyResearchEvent(state, topic, { type: 'result', resources: [link] })
+    state = applyResearchEvent(state, topic, { type: 'done' })
+    expect(state).toEqual({
+      phase: 'done',
+      topic,
+      steps: expect.any(Array),
+      resources: [link],
+    })
+    expect('answer' in state && state.answer).toBeFalsy()
+  })
+
+  it('keeps links and shows an error notice when the API fails after result', () => {
+    let state: ResearchState = running({ stage: 'reading', resources: [link] })
+    state = applyResearchEvent(state, topic, { type: 'error', code: 'gateway_unreachable' })
+    expect(state).toEqual({
+      phase: 'error',
+      topic,
+      steps: [],
+      code: 'gateway_unreachable',
+      resources: [link],
+    })
+  })
+
+  it('keeps a late answer with the links when the API fails after both', () => {
+    let state: ResearchState = running({
+      stage: 'writing',
+      resources: [link],
+      answer: summary,
+    })
+    state = applyResearchEvent(state, topic, { type: 'error', code: 'langfuse_error' })
+    expect(state).toMatchObject({
+      phase: 'error',
+      code: 'langfuse_error',
+      resources: [link],
+      answer: summary,
+    })
+  })
+
+  it('shows only the error when failure happens before any links', () => {
+    const state = applyResearchEvent(running(), topic, { type: 'error', code: 'gateway_auth' })
+    expect(state).toEqual({
+      phase: 'error',
+      topic,
+      steps: [],
+      code: 'gateway_auth',
+    })
+  })
+
+  it('keeps links on disconnect after result, and errors when no links arrived', () => {
+    const withLinks = applyResearchEvent(
+      running({ resources: [link], answer: summary }),
+      topic,
+      { type: 'disconnect' },
+    )
+    expect(withLinks).toMatchObject({ phase: 'done', resources: [link], answer: summary })
+
+    const withoutLinks = applyResearchEvent(running(), topic, { type: 'disconnect' })
+    expect(withoutLinks).toEqual({
+      phase: 'error',
+      topic,
+      steps: [],
+      code: 'service_unreachable',
+    })
+  })
+
+  it('reports no_result when done arrives without links', () => {
+    expect(applyResearchEvent(running(), topic, { type: 'done' })).toEqual({
+      phase: 'error',
+      topic,
+      steps: [],
+      code: 'no_result',
+    })
   })
 })

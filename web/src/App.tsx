@@ -148,11 +148,18 @@ function Progress({
 
       <Steps
         steps={state.steps}
-        compact={state.phase === 'done'}
+        compact={state.phase !== 'running'}
         onSearchTopic={state.phase === 'running' ? undefined : onSearchTopic}
       />
 
-      {answer && <AnswerView answer={answer} onCite={goToSource} onSearchTopic={onSearchTopic} />}
+      {answer && (
+        <AnswerView
+          answer={answer}
+          sourceCount={resources?.length ?? 0}
+          onCite={goToSource}
+          onSearchTopic={onSearchTopic}
+        />
+      )}
 
       {resources && resources.length > 0 && (
         <Results resources={resources} highlight={highlight} />
@@ -234,10 +241,12 @@ function Steps({
 
 function AnswerView({
   answer,
+  sourceCount,
   onCite,
   onSearchTopic,
 }: {
   answer: Answer
+  sourceCount: number
   onCite: (index: number) => void
   onSearchTopic: (topic: string) => void
 }) {
@@ -245,7 +254,7 @@ function AnswerView({
     <article className="fade-up mt-10 w-full space-y-6">
       <div className="space-y-2">
         <p className="text-foreground text-base leading-relaxed text-pretty">{answer.overview.text}</p>
-        <Citations sources={answer.overview.sources} onCite={onCite} />
+        <Citations sources={answer.overview.sources} sourceCount={sourceCount} onCite={onCite} />
       </div>
 
       {answer.format === 'guide' && answer.steps.length > 0 && (
@@ -263,7 +272,7 @@ function AnswerView({
                   {step.try_this}
                 </p>
               )}
-              <Citations sources={step.sources} onCite={onCite} />
+              <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} />
             </li>
           ))}
         </ol>
@@ -276,11 +285,20 @@ function AnswerView({
   )
 }
 
-function Citations({ sources, onCite }: { sources: number[]; onCite: (index: number) => void }) {
-  if (!sources.length) return null
+function Citations({
+  sources,
+  sourceCount,
+  onCite,
+}: {
+  sources: number[]
+  sourceCount: number
+  onCite: (index: number) => void
+}) {
+  const visible = sources.filter((index) => index >= 1 && index <= sourceCount)
+  if (!visible.length) return null
   return (
     <p className="flex flex-wrap gap-1.5">
-      {sources.map((index) => (
+      {visible.map((index) => (
         <button
           key={index}
           type="button"

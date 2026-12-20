@@ -64,7 +64,27 @@ export type ResearchState =
       answer?: Answer
     }
   | { phase: 'done'; topic: string; steps: Step[]; resources: Resource[]; answer?: Answer }
-  | { phase: 'error'; topic: string; steps: Step[]; code: ErrorCode }
+  | {
+      phase: 'error'
+      topic: string
+      steps: Step[]
+      code: ErrorCode
+      resources?: Resource[]
+      answer?: Answer
+    }
+
+/** One stream update folded into research state. */
+export type ResearchEvent =
+  | { type: 'status'; stage: Stage }
+  | { type: 'topics'; related: string[] }
+  | { type: 'plan'; queries: string[] }
+  | { type: 'search'; query: string; hits: number; done: number; total: number }
+  | { type: 'result'; resources: Resource[] }
+  | { type: 'read'; url: string; ok: boolean; done: number; total: number }
+  | { type: 'answer'; answer: Answer }
+  | { type: 'error'; code: ErrorCode }
+  | { type: 'disconnect' }
+  | { type: 'done' }
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
 
@@ -94,6 +114,106 @@ export function parseAnswer(payload: unknown): Answer | null {
   return { format: data.format, overview, steps, next_topics }
 }
 
+/**
+ * Folds one stream event into research state.
+ * Links from `result` stay visible when a later API error or disconnect arrives.
+ */
+export function applyResearchEvent(state: ResearchState, topic: string, event: ResearchEvent): ResearchState {
+  switch (event.type) {
+    case 'status':
+      return state.phase === 'running' ? { ...state, stage: event.stage } : state
+    case 'topics':
+      if (state.phase !== 'running' || !event.related.length) return state
+      return {
+        ...state,
+        steps: [...state.steps, { id: 'topics', label: t.steps.relatedTopics(event.related.length), tags: event.related }],
+      }
+    case 'plan':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        total: event.queries.length,
+        steps: [...state.steps, { id: 'plan', label: t.steps.plannedSearches(event.queries.length) }],
+      }
+    case 'search':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        done: event.done,
+        total: event.total,
+        steps: [
+          ...state.steps,
+          {
+            id: `search-${event.done}`,
+            label: t.steps.searched(event.query),
+            detail: t.steps.results(event.hits),
+          },
+        ],
+      }
+    case 'result':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        resources: event.resources,
+        steps: [...state.steps, { id: 'rank', label: t.steps.pickedLinks(event.resources.length) }],
+      }
+    case 'read':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        done: event.done,
+        total: event.total,
+        steps: [
+          ...state.steps,
+          {
+            id: `read-${event.done}`,
+            label: t.steps.readPage(hostLabel(event.url)),
+            detail: event.ok ? t.steps.readOk : t.steps.readFailed,
+          },
+        ],
+      }
+    case 'answer':
+      return state.phase === 'running' ? { ...state, answer: event.answer } : state
+    case 'error':
+      return failWithNotice(state, topic, event.code)
+    case 'disconnect':
+      if (state.phase === 'running' && state.resources) return finishWithResources(state, topic)
+      return failWithNotice(state, topic, 'service_unreachable')
+    case 'done':
+      if (state.phase !== 'running') return state
+      if (state.resources) return finishWithResources(state, topic)
+      return { phase: 'error', topic, steps: state.steps, code: 'no_result' }
+  }
+}
+
+function finishWithResources(
+  state: Extract<ResearchState, { phase: 'running' }>,
+  topic: string,
+): Extract<ResearchState, { phase: 'done' }> {
+  return {
+    phase: 'done',
+    topic,
+    steps: state.steps,
+    resources: state.resources!,
+    ...(state.answer ? { answer: state.answer } : {}),
+  }
+}
+
+function failWithNotice(state: ResearchState, topic: string, code: ErrorCode): Extract<ResearchState, { phase: 'error' }> {
+  const steps = 'steps' in state ? state.steps : []
+  if (state.phase === 'running' && state.resources) {
+    return {
+      phase: 'error',
+      topic,
+      steps,
+      code,
+      resources: state.resources,
+      ...(state.answer ? { answer: state.answer } : {}),
+    }
+  }
+  return { phase: 'error', topic, steps, code }
+}
+
 function parseGuideStep(value: unknown): GuideStep | null {
   if (!value || typeof value !== 'object') return null
   const step = value as Record<string, unknown>
@@ -106,9 +226,18 @@ function parseGuideStep(value: unknown): GuideStep | null {
   }
 }
 
-function numberList(value: unknown): number[] {
+/** Keeps positive integers in order and drops duplicates. */
+export function numberList(value: unknown): number[] {
   if (!Array.isArray(value)) return []
-  return value.filter((item): item is number => typeof item === 'number' && Number.isInteger(item) && item > 0)
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isInteger(item) || item <= 0) continue
+    if (seen.has(item)) continue
+    seen.add(item)
+    out.push(item)
+  }
+  return out
 }
 
 function stringList(value: unknown): string[] {
@@ -141,83 +270,45 @@ export function useResearch(maxLinks = 10) {
       const source = new EventSource(`${API_BASE}/research/stream?${params}`)
       sourceRef.current = source
       let finished = false
-      let hasResources = false
 
       setState({ phase: 'running', topic, stage: 'exploring', done: 0, total: 0, steps: [] })
 
-      const update = (fn: (s: ResearchState) => ResearchState) => {
-        if (sourceRef.current === source) setState(fn)
-      }
-
-      const finishWithResources = () => {
-        update((s) => {
-          if (s.phase !== 'running' || !s.resources) return s
-          return {
-            phase: 'done',
-            topic,
-            steps: s.steps,
-            resources: s.resources,
-            ...(s.answer ? { answer: s.answer } : {}),
-          }
-        })
+      const update = (event: ResearchEvent) => {
+        if (sourceRef.current !== source) return
+        setState((s) => applyResearchEvent(s, topic, event))
       }
 
       source.addEventListener('status', (e) => {
         const stage = parseStage(readEventData(e))
         if (!stage) return
-        update((s) => (s.phase === 'running' ? { ...s, stage } : s))
+        update({ type: 'status', stage })
       })
 
       source.addEventListener('topics', (e) => {
         const payload = readEventData(e) as { related?: string[] } | null
         const related = payload?.related ?? []
         if (!related.length) return
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                steps: [
-                  ...s.steps,
-                  { id: 'topics', label: t.steps.relatedTopics(related.length), tags: related },
-                ],
-              }
-            : s,
-        )
+        update({ type: 'topics', related })
       })
 
       source.addEventListener('plan', (e) => {
         const payload = readEventData(e) as { queries?: string[] } | null
         const queries = payload?.queries
         if (!queries) return
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                total: queries.length,
-                steps: [...s.steps, { id: 'plan', label: t.steps.plannedSearches(queries.length) }],
-              }
-            : s,
-        )
+        update({ type: 'plan', queries })
       })
 
       source.addEventListener('search', (e) => {
         const payload = readEventData(e) as { query?: string; hits?: number; done?: number; total?: number } | null
         if (!payload || typeof payload.query !== 'string' || typeof payload.hits !== 'number') return
         if (typeof payload.done !== 'number' || typeof payload.total !== 'number') return
-        const { query, hits, done, total } = payload
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                done,
-                total,
-                steps: [
-                  ...s.steps,
-                  { id: `search-${done}`, label: t.steps.searched(query), detail: t.steps.results(hits) },
-                ],
-              }
-            : s,
-        )
+        update({
+          type: 'search',
+          query: payload.query,
+          hits: payload.hits,
+          done: payload.done,
+          total: payload.total,
+        })
       })
 
       // Links arrive first. Keep the run open so reading, writing and the answer can follow.
@@ -225,16 +316,7 @@ export function useResearch(maxLinks = 10) {
         const payload = readEventData(e) as { resources?: Resource[] } | null
         const resources = payload?.resources
         if (!resources) return
-        hasResources = true
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                resources,
-                steps: [...s.steps, { id: 'rank', label: t.steps.pickedLinks(resources.length) }],
-              }
-            : s,
-        )
+        update({ type: 'result', resources })
       })
 
       source.addEventListener('read', (e) => {
@@ -243,30 +325,19 @@ export function useResearch(maxLinks = 10) {
         if (typeof payload.ok !== 'boolean' || typeof payload.done !== 'number' || typeof payload.total !== 'number') {
           return
         }
-        const { url, ok, done, total } = payload
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                done,
-                total,
-                steps: [
-                  ...s.steps,
-                  {
-                    id: `read-${done}`,
-                    label: t.steps.readPage(hostLabel(url)),
-                    detail: ok ? t.steps.readOk : t.steps.readFailed,
-                  },
-                ],
-              }
-            : s,
-        )
+        update({
+          type: 'read',
+          url: payload.url,
+          ok: payload.ok,
+          done: payload.done,
+          total: payload.total,
+        })
       })
 
       source.addEventListener('answer', (e) => {
         const answer = parseAnswer(readEventData(e))
         if (!answer) return
-        update((s) => (s.phase === 'running' ? { ...s, answer } : s))
+        update({ type: 'answer', answer })
       })
 
       // The API's own `error` event carries a code and an English message. The page
@@ -282,41 +353,20 @@ export function useResearch(maxLinks = 10) {
           const code = payload?.code
           const message = payload?.message
           console.error(`research failed (${code ?? 'no code'}): ${message ?? ''}`)
-          update((s) => ({ phase: 'error', topic, steps: 'steps' in s ? s.steps : [], code: toErrorCode(code) }))
+          update({ type: 'error', code: toErrorCode(code) })
           return
         }
         if (finished) return
         // Connection failed or dropped: stop EventSource from reconnecting.
         finished = true
         source.close()
-        if (hasResources) {
-          finishWithResources()
-          return
-        }
-        update((s) => ({
-          phase: 'error',
-          topic,
-          steps: 'steps' in s ? s.steps : [],
-          code: 'service_unreachable',
-        }))
+        update({ type: 'disconnect' })
       })
 
       source.addEventListener('done', () => {
         finished = true
         source.close()
-        update((s) => {
-          if (s.phase !== 'running') return s
-          if (s.resources) {
-            return {
-              phase: 'done',
-              topic,
-              steps: s.steps,
-              resources: s.resources,
-              ...(s.answer ? { answer: s.answer } : {}),
-            }
-          }
-          return { phase: 'error', topic, steps: s.steps, code: 'no_result' }
-        })
+        update({ type: 'done' })
       })
     },
     [close, maxLinks],
