@@ -78,6 +78,15 @@ describe('catalogs', () => {
       expect(messages.sourcesHeading(10), locale).toContain('10')
       expect(messages.showAllSources(10), locale).toContain('10')
       expect(messages.showFewerSources, locale).toBeTruthy()
+      expect(messages.oneStep, locale).toBeTruthy()
+      expect(messages.allSteps, locale).toBeTruthy()
+      expect(messages.guideViewLabel, locale).toBeTruthy()
+      expect(messages.stepOf(2, 6), locale).toContain('2')
+      expect(messages.stepOf(2, 6), locale).toContain('6')
+      expect(messages.stepsCount(6), locale).toContain('6')
+      expect(messages.previousStep, locale).toBeTruthy()
+      expect(messages.nextStep, locale).toBeTruthy()
+      expect(messages.goToStep(3), locale).toContain('3')
       for (const code of errorCodes) {
         expect(messages.errors[code].title, `${locale} ${code}`).toBeTruthy()
         expect(messages.errors[code].description, `${locale} ${code}`).toBeTruthy()
@@ -98,6 +107,14 @@ describe('catalogs', () => {
     expect(sl.showAllSources(102)).toBe('Prikaži 102 vira')
     expect(sl.showAllSources(3)).toBe('Prikaži vse 3 vire')
     expect(sl.showAllSources(10)).toBe('Prikaži vseh 10 virov')
+  })
+
+  it('uses Slovenian plurals for guide step counts', () => {
+    expect(sl.stepOf(2, 6)).toBe('Korak 2 od 6')
+    expect(sl.stepsCount(1)).toBe('1 korak')
+    expect(sl.stepsCount(2)).toBe('2 koraka')
+    expect(sl.stepsCount(3)).toBe('3 koraki')
+    expect(sl.stepsCount(6)).toBe('6 korakov')
   })
 
   it('maps unknown error codes and link kinds to a safe fallback', () => {

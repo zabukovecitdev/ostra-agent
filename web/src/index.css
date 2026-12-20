@@ -35,6 +35,10 @@
   --practice-border: #f6dfb0;
   --practice-accent: #e39a1c;
   --practice-foreground: #8a5a1a;
+  --success-soft: #e6f4ec;
+  --success-foreground: #1f7a45;
+  --step-dot-done: #a9a3ef;
+  --step-dot-todo: #d9d7ee;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -65,6 +69,10 @@
     --practice-border: color-mix(in srgb, #fbbf24 35%, transparent);
     --practice-accent: #fbbf24;
     --practice-foreground: #fcd34d;
+    --success-soft: color-mix(in srgb, #34d399 18%, transparent);
+    --success-foreground: #6ee7b7;
+    --step-dot-done: color-mix(in srgb, #818cf8 55%, transparent);
+    --step-dot-todo: color-mix(in srgb, #818cf8 28%, transparent);
   }
 }
 
@@ -101,6 +109,10 @@
   --color-practice-border: var(--practice-border);
   --color-practice-accent: var(--practice-accent);
   --color-practice-foreground: var(--practice-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-success-foreground: var(--success-foreground);
+  --color-step-dot-done: var(--step-dot-done);
+  --color-step-dot-todo: var(--step-dot-todo);
 }
 
 @layer base {

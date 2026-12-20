@@ -69,6 +69,20 @@ export const sl: Messages = {
     }),
   expandSteps: 'Prikaži korake iskanja',
   collapseSteps: 'Skrij korake iskanja',
+  oneStep: 'En korak',
+  allSteps: 'Vsi koraki',
+  guideViewLabel: 'Pogled vodiča',
+  stepOf: (current, total) => `Korak ${current} od ${total}`,
+  stepsCount: (n) =>
+    plural('sl', n, {
+      one: '{n} korak',
+      two: '{n} koraka',
+      few: '{n} koraki',
+      other: '{n} korakov',
+    }),
+  previousStep: '← Prejšnji',
+  nextStep: 'Naslednji →',
+  goToStep: (n) => `Pojdi na korak ${n}`,
   citationLabel: (n) => `Pojdi na vir ${n}`,
   searchTopic: (topic) => `Išči „${topic}“`,
   kinds: {

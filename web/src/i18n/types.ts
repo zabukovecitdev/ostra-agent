@@ -71,6 +71,20 @@ export type Messages = {
   expandSteps: string
   /** Screen-reader / button hint when the finished log is expanded. */
   collapseSteps: string
+  /** Segmented control: show one guide step at a time. */
+  oneStep: string
+  /** Segmented control: show every guide step stacked. */
+  allSteps: string
+  /** Accessible name for the one-step / all-steps control group. */
+  guideViewLabel: string
+  /** One-step progress, e.g. "Step 2 of 6". */
+  stepOf: (current: number, total: number) => string
+  /** All-steps count, e.g. "6 steps". */
+  stepsCount: (n: number) => string
+  previousStep: string
+  nextStep: string
+  /** Accessible name for a step-dot control. */
+  goToStep: (n: number) => string
   citationLabel: (n: number) => string
   searchTopic: (topic: string) => string
   kinds: Record<ResourceKind, string>

@@ -17,7 +17,16 @@ vi.mock('@/lib/research', async () => {
   }
 })
 
-import App, { GuideStepCard, Results, SOURCE_PREVIEW_COUNT, Steps, sourcesExpandedForCite } from './App'
+import App, {
+  GuideStepCard,
+  GuideView,
+  Results,
+  SOURCE_PREVIEW_COUNT,
+  Steps,
+  clampGuideStep,
+  guideArrowDelta,
+  sourcesExpandedForCite,
+} from './App'
 
 afterEach(() => {
   cleanup()
@@ -74,6 +83,12 @@ const guide: Answer = {
       try_this: '',
       sources: [1, 5],
     },
+    {
+      title: 'Define Asynchronous Functions',
+      explanation: 'Use async fn.',
+      try_this: 'Write a small async fn.',
+      sources: [2],
+    },
   ],
   next_topics: ['Tokio'],
 }
@@ -119,8 +134,15 @@ describe('App static markup', () => {
     expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
     expect(html).toContain('Learn basics')
     expect(html).toContain('Start here.')
+    expect(html).toContain(t.oneStep)
+    expect(html).toContain(t.allSteps)
+    expect(html).toContain(t.stepOf(1, 2))
+    expect(html).toContain(t.previousStep)
+    expect(html).toContain(t.nextStep)
+    // One-step default: first card only; next topics wait until the last step.
+    expect(html).not.toContain('Define Asynchronous Functions')
+    expect(html).not.toContain(`>${t.nextTopicsLabel}</p>`)
     expect(html).toContain(`>${t.sourcesLabel}:</span>`)
-    expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
     // Step titles are h2 under the page h1; Sources stays a sibling h2 (no skipped level).
     expect(html).toContain('<h2 class="text-foreground text-lg')
     expect(html).not.toMatch(/<h3/)
@@ -533,6 +555,229 @@ describe('Progress remount on search', () => {
 
     expect(document.getElementById('source-8')).toBeNull()
     expect(screen.getByRole('button', { name: t.showAllSources(8) })).toBeTruthy()
+  })
+})
+
+describe('GuideView', () => {
+  const guideProps = {
+    overview: guide.overview,
+    steps: guide.steps,
+    nextTopics: guide.next_topics,
+    sourceCount: 5,
+    onCite: () => {},
+    onSearchTopic: () => {},
+    searchDisabled: false,
+  }
+
+  it('defaults to one-step view with Previous disabled on the first step', () => {
+    const html = renderToStaticMarkup(createElement(GuideView, guideProps))
+    expect(html).toContain(t.oneStep)
+    expect(html).toContain(t.stepOf(1, 2))
+    expect(html).toContain('Learn basics')
+    expect(html).not.toContain('Define Asynchronous Functions')
+    expect(html).toContain(`aria-label="${t.goToStep(1)}"`)
+    expect(html).toContain(`aria-label="${t.goToStep(2)}"`)
+    expect(html).toContain(`disabled="" class="border-border`)
+    expect(html).not.toContain(`disabled="" class="bg-brand`)
+    expect(html).not.toContain(`>${t.nextTopicsLabel}</p>`)
+    expect(html).not.toContain('tabindex="0"')
+    expect(html).toContain('rounded-full')
+    expect(html).toContain('size-6')
+  })
+
+  it('shows next topics and disables Next on the last step', () => {
+    const html = renderToStaticMarkup(
+      createElement(GuideView, { ...guideProps, defaultStepIndex: 1 }),
+    )
+    expect(html).toContain(t.stepOf(2, 2))
+    expect(html).toContain('Define Asynchronous Functions')
+    expect(html).not.toContain('Learn basics')
+    expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
+    expect(html).toContain('Tokio')
+    expect(html).toContain(`disabled="" class="bg-brand`)
+    expect(html).not.toContain(`disabled="" class="border-border`)
+  })
+
+  it('shows every card and no Prev/Next in all-steps mode', () => {
+    const html = renderToStaticMarkup(createElement(GuideView, { ...guideProps, defaultMode: 'all' }))
+    expect(html).toContain(t.stepsCount(2))
+    expect(html).toContain('Learn basics')
+    expect(html).toContain('Define Asynchronous Functions')
+    expect(html).not.toContain(t.previousStep)
+    expect(html).not.toContain(t.nextStep)
+    expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
+  })
+
+  it('handles a one-step guide without next/previous confusion', () => {
+    const html = renderToStaticMarkup(
+      createElement(GuideView, {
+        ...guideProps,
+        steps: [guide.steps[0]],
+        nextTopics: ['Only topic'],
+      }),
+    )
+    expect(html).toContain(t.stepOf(1, 1))
+    expect(html).toContain('Learn basics')
+    expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
+    expect(html).toContain(`disabled="" class="border-border`)
+    expect(html).toContain(`disabled="" class="bg-brand`)
+  })
+
+  it('moves with Next, Previous, and step dots when those controls are clicked', async () => {
+    const user = userEvent.setup()
+    render(createElement(GuideView, guideProps))
+
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    expect(screen.getByText('Learn basics')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: t.nextStep }))
+    expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+    expect(screen.queryByText('Learn basics')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: t.previousStep }))
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    expect(screen.getByText('Learn basics')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: t.goToStep(2) }))
+    expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+  })
+
+  it('switches between one-step and all-steps when the view buttons are clicked', async () => {
+    const user = userEvent.setup()
+    render(createElement(GuideView, guideProps))
+
+    expect(screen.getByRole('button', { name: t.oneStep }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText('Define Asynchronous Functions')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: t.allSteps }))
+    expect(screen.getByRole('button', { name: t.allSteps }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText(t.stepsCount(2))).toBeTruthy()
+    expect(screen.getByText('Learn basics')).toBeTruthy()
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: t.nextStep })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: t.oneStep }))
+    expect(screen.getByRole('button', { name: t.oneStep }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    expect(screen.queryByText('Define Asynchronous Functions')).toBeNull()
+  })
+
+  it('moves with arrow keys on guide controls and ignores modifier combinations', async () => {
+    const user = userEvent.setup()
+    render(createElement(GuideView, guideProps))
+
+    const next = screen.getByRole('button', { name: t.nextStep })
+    next.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+
+    const prev = screen.getByRole('button', { name: t.previousStep })
+    expect(document.activeElement).toBe(prev)
+    await user.keyboard('{ArrowLeft}')
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    expect(screen.getByText('Learn basics')).toBeTruthy()
+
+    screen.getByRole('button', { name: t.nextStep }).focus()
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}')
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    await user.keyboard('{Control>}{ArrowRight}{/Control}')
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    await user.keyboard('{Meta>}{ArrowRight}{/Meta}')
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+  })
+
+  it('keeps arrow keys working after Next becomes disabled on the last step', async () => {
+    const user = userEvent.setup()
+    render(createElement(GuideView, guideProps))
+
+    const next = screen.getByRole('button', { name: t.nextStep })
+    next.focus()
+    await user.click(next)
+
+    expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+    expect((screen.getByRole('button', { name: t.nextStep }) as HTMLButtonElement).disabled).toBe(true)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t.previousStep }))
+
+    await user.keyboard('{ArrowLeft}')
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    expect(screen.getByText('Learn basics')).toBeTruthy()
+  })
+})
+
+describe('guide search resets one-step view', () => {
+  beforeEach(() => {
+    useResearchMock.mockReset()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it('returns to step 1 after a new search for the same topic', async () => {
+    const user = userEvent.setup()
+    const start = vi.fn()
+    const doneState: ResearchState = {
+      phase: 'done',
+      topic: 'learn rust async',
+      steps: finishedSteps,
+      resources: [resource],
+      answer: guide,
+    }
+
+    useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
+    const { rerender } = render(createElement(App))
+
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: t.nextStep }))
+    expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+
+    // Same topic again: submitting bumps searchKey so Progress remounts.
+    await user.type(screen.getByLabelText(t.topicLabel), 'learn rust async')
+    await user.click(screen.getByRole('button', { name: t.search }))
+    expect(start).toHaveBeenCalledWith('learn rust async')
+
+    useResearchMock.mockReturnValue({
+      state: {
+        phase: 'running',
+        topic: 'learn rust async',
+        stage: 'writing',
+        done: 0,
+        total: 0,
+        steps: finishedSteps,
+      },
+      start,
+      reset: vi.fn(),
+    })
+    rerender(createElement(App))
+
+    useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
+    rerender(createElement(App))
+
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+    expect(screen.getByText('Learn basics')).toBeTruthy()
+    expect(screen.queryByText('Define Asynchronous Functions')).toBeNull()
+  })
+})
+
+describe('guide navigation helpers', () => {
+  it('clamps step indexes to the valid range', () => {
+    expect(clampGuideStep(-1, 6)).toBe(0)
+    expect(clampGuideStep(0, 6)).toBe(0)
+    expect(clampGuideStep(5, 6)).toBe(5)
+    expect(clampGuideStep(9, 6)).toBe(5)
+    expect(clampGuideStep(2, 0)).toBe(0)
+  })
+
+  it('maps plain arrow keys to a step delta and ignores modifiers', () => {
+    const plain = { mode: 'one' as const, altKey: false, ctrlKey: false, metaKey: false }
+    expect(guideArrowDelta('ArrowLeft', plain)).toBe(-1)
+    expect(guideArrowDelta('ArrowRight', plain)).toBe(1)
+    expect(guideArrowDelta('ArrowRight', { ...plain, mode: 'all' })).toBe(0)
+    expect(guideArrowDelta('ArrowLeft', { ...plain, altKey: true })).toBe(0)
+    expect(guideArrowDelta('ArrowRight', { ...plain, metaKey: true })).toBe(0)
+    expect(guideArrowDelta('ArrowRight', { ...plain, ctrlKey: true })).toBe(0)
+    expect(guideArrowDelta('Enter', plain)).toBe(0)
   })
 })
 

@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
@@ -284,12 +292,12 @@ export function Steps({
       {compact && (
         <button
           type="button"
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full items-center gap-3 rounded-lg py-1 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="border-border bg-card text-muted-foreground hover:text-foreground focus-visible:ring-brand flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
           aria-expanded={expanded}
           aria-controls={listId}
           onClick={() => setExpanded((open) => !open)}
         >
-          <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
+          <span className="bg-success-soft text-success-foreground flex size-5 shrink-0 items-center justify-center rounded-full">
             <Check className="size-3" strokeWidth={2.5} aria-hidden />
           </span>
           <span className="min-w-0 flex-1 truncate">{t.completedSteps(steps.length)}</span>
@@ -350,26 +358,180 @@ function AnswerView({
   return (
     <article className="fade-up mt-10 w-full space-y-6">
       {showGuide ? (
+        <GuideView
+          overview={answer.overview}
+          steps={answer.steps}
+          nextTopics={answer.next_topics}
+          sourceCount={sourceCount}
+          onCite={onCite}
+          onSearchTopic={onSearchTopic}
+          searchDisabled={searchDisabled}
+        />
+      ) : (
         <>
-          <p className="text-foreground text-base leading-relaxed text-pretty">
-            {answer.overview.text}
-            <Citations sources={validSourceIndexes(answer.overview.sources, sourceCount)} onCite={onCite} />
-          </p>
-          <ol className="space-y-4">
-            {answer.steps.map((step, i) => (
-              <li key={`${step.title}-${i}`}>
-                <GuideStepCard step={step} index={i + 1} sourceCount={sourceCount} onCite={onCite} />
-              </li>
-            ))}
-          </ol>
+          <SummaryCard
+            text={answer.overview.text}
+            sources={answer.overview.sources}
+            sourceCount={sourceCount}
+            onCite={onCite}
+          />
+          {answer.next_topics.length > 0 && (
+            <TopicPills
+              topics={answer.next_topics}
+              label={t.nextTopicsLabel}
+              onSearchTopic={onSearchTopic}
+              disabled={searchDisabled}
+              heading
+              variant="brand"
+            />
+          )}
+        </>
+      )}
+    </article>
+  )
+}
+
+type GuideViewMode = 'one' | 'all'
+
+/** Clamps a guide step index into the valid range. */
+export function clampGuideStep(index: number, total: number): number {
+  if (total <= 0) return 0
+  return Math.max(0, Math.min(total - 1, index))
+}
+
+/**
+ * Arrow-key step delta for one-step guide navigation.
+ * Ignores modified keys so Alt/Ctrl/Meta+Arrow keep browser behaviour.
+ */
+export function guideArrowDelta(
+  key: string,
+  {
+    mode,
+    altKey,
+    ctrlKey,
+    metaKey,
+  }: {
+    mode: GuideViewMode
+    altKey: boolean
+    ctrlKey: boolean
+    metaKey: boolean
+  },
+): -1 | 0 | 1 {
+  if (mode !== 'one' || altKey || ctrlKey || metaKey) return 0
+  if (key === 'ArrowLeft') return -1
+  if (key === 'ArrowRight') return 1
+  return 0
+}
+
+/** Guide with one-step navigation (default) or stacked all-steps view. */
+export function GuideView({
+  overview,
+  steps,
+  nextTopics,
+  sourceCount,
+  onCite,
+  onSearchTopic,
+  searchDisabled,
+  defaultMode = 'one',
+  defaultStepIndex = 0,
+}: {
+  overview: Answer['overview']
+  steps: Answer['steps']
+  nextTopics: string[]
+  sourceCount: number
+  onCite: (index: number) => void
+  onSearchTopic: (topic: string) => void
+  searchDisabled: boolean
+  /** For tests; production always starts in one-step view. */
+  defaultMode?: GuideViewMode
+  /** For tests; production always starts at step 1. */
+  defaultStepIndex?: number
+}) {
+  const [mode, setMode] = useState<GuideViewMode>(defaultMode)
+  const [stepIndex, setStepIndex] = useState(() => clampGuideStep(defaultStepIndex, steps.length))
+  const total = steps.length
+  const current = clampGuideStep(stepIndex, total)
+  const showNextTopics = mode === 'all' || current === total - 1
+
+  function goTo(index: number) {
+    setStepIndex(clampGuideStep(index, total))
+  }
+
+  function onGuideKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return
+    const delta = guideArrowDelta(event.key, {
+      mode,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+    })
+    if (delta === 0) return
+    event.preventDefault()
+    goTo(current + delta)
+  }
+
+  return (
+    // No tabIndex on the wrapper: focus stays on real controls; arrow keys bubble from them.
+    <div className="space-y-6" onKeyDown={onGuideKeyDown}>
+      <p className="text-foreground text-base leading-relaxed text-pretty">
+        {overview.text}
+        <Citations sources={validSourceIndexes(overview.sources, sourceCount)} onCite={onCite} />
+      </p>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label={t.guideViewLabel} className="bg-muted inline-flex rounded-lg p-1">
+          <button
+            type="button"
+            aria-pressed={mode === 'one'}
+            className={cn(
+              'focus-visible:ring-brand rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
+              mode === 'one'
+                ? 'bg-card text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+            onClick={() => setMode('one')}
+          >
+            {t.oneStep}
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'all'}
+            className={cn(
+              'focus-visible:ring-brand rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
+              mode === 'all'
+                ? 'bg-card text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+            onClick={() => setMode('all')}
+          >
+            {t.allSteps}
+          </button>
+        </div>
+        {/* Section already has aria-live; avoid a nested live region that double-announces. */}
+        <p className="text-brand text-sm font-medium">
+          {mode === 'one' ? t.stepOf(current + 1, total) : t.stepsCount(total)}
+        </p>
+      </div>
+
+      {mode === 'one' ? (
+        <>
+          <GuideStepCard step={steps[current]} index={current + 1} sourceCount={sourceCount} onCite={onCite} />
+          <GuideStepNav current={current} total={total} onGoTo={goTo} />
         </>
       ) : (
-        <SummaryCard text={answer.overview.text} sources={answer.overview.sources} sourceCount={sourceCount} onCite={onCite} />
+        <ol className="space-y-4">
+          {steps.map((step, i) => (
+            <li key={`${step.title}-${i}`}>
+              <GuideStepCard step={step} index={i + 1} sourceCount={sourceCount} onCite={onCite} />
+            </li>
+          ))}
+        </ol>
       )}
 
-      {answer.next_topics.length > 0 && (
+      {showNextTopics && nextTopics.length > 0 && (
         <TopicPills
-          topics={answer.next_topics}
+          topics={nextTopics}
           label={t.nextTopicsLabel}
           onSearchTopic={onSearchTopic}
           disabled={searchDisabled}
@@ -377,7 +539,89 @@ function AnswerView({
           variant="brand"
         />
       )}
-    </article>
+    </div>
+  )
+}
+
+function GuideStepNav({
+  current,
+  total,
+  onGoTo,
+}: {
+  current: number
+  total: number
+  onGoTo: (index: number) => void
+}) {
+  const prevRef = useRef<HTMLButtonElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
+  const activeDotRef = useRef<HTMLButtonElement>(null)
+
+  // When Next/Previous becomes disabled under focus, the browser drops focus and
+  // arrow keys stop reaching the guide. Move focus to an enabled control instead.
+  useEffect(() => {
+    const focused = document.activeElement
+    if (!(focused instanceof HTMLButtonElement) || !focused.disabled) return
+    if (focused === nextRef.current && prevRef.current && !prevRef.current.disabled) {
+      prevRef.current.focus()
+      return
+    }
+    if (focused === prevRef.current && nextRef.current && !nextRef.current.disabled) {
+      nextRef.current.focus()
+      return
+    }
+    activeDotRef.current?.focus()
+  }, [current])
+
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <button
+        ref={prevRef}
+        type="button"
+        disabled={current === 0}
+        onClick={() => onGoTo(current - 1)}
+        className="border-border bg-card text-foreground hover:bg-muted focus-visible:ring-brand rounded-full border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {t.previousStep}
+      </button>
+      <div className="flex items-center gap-0.5" role="group" aria-label={t.stepsCount(total)}>
+        {Array.from({ length: total }, (_, i) => {
+          const active = i === current
+          const done = i < current
+          return (
+            <button
+              key={i}
+              ref={active ? activeDotRef : undefined}
+              type="button"
+              aria-label={t.goToStep(i + 1)}
+              aria-current={active ? 'step' : undefined}
+              onClick={() => onGoTo(i)}
+              className="focus-visible:ring-brand flex size-6 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none"
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'rounded-full transition-all',
+                  active
+                    ? 'bg-brand h-2.5 w-6'
+                    : done
+                      ? 'bg-step-dot-done size-2.5'
+                      : 'bg-step-dot-todo size-2.5',
+                )}
+              />
+            </button>
+          )
+        })}
+      </div>
+      <button
+        ref={nextRef}
+        type="button"
+        disabled={current === total - 1}
+        onClick={() => onGoTo(current + 1)}
+        className="bg-brand text-brand-foreground hover:bg-brand/90 focus-visible:ring-brand rounded-full px-3.5 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {t.nextStep}
+      </button>
+    </div>
   )
 }
 
