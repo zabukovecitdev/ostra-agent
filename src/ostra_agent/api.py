@@ -34,6 +34,8 @@ def research_stream(
     is available to read a reading status and one read event per page, then when notes exist
     a writing status, then an answer event only when writing produced a usable answer, then
     done.
+    Each `read` event includes the ranked `index`, the full crawled `markdown` text (not
+    capped by `RESEARCH_MAX_PAGE_CHARS`), and `error` when the fetch failed.
     An error event replaces the rest when a step fails. The done event is always last.
     The response headers stop proxies from holding the events back.
 
@@ -108,6 +110,12 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
 def custom_events(payload: dict[str, Any]) -> Iterator[str]:
     """Turns a custom stream chunk from the graph into SSE messages.
 
+    For `read` events, `markdown` is the full crawled Markdown text from ostra-crawler as
+    stored on the fetched source. This API does not cap it with `RESEARCH_MAX_PAGE_CHARS`
+    (that limit applies only later when notes are extracted for the model). On failure,
+    `markdown` is empty and `error` holds the reason. Older clients can ignore the new
+    `index`, `markdown`, and `error` fields.
+
     Args:
         payload: The custom chunk written by a graph step.
 
@@ -118,10 +126,13 @@ def custom_events(payload: dict[str, Any]) -> Iterator[str]:
         yield sse(
             "read",
             {
+                "index": payload["index"],
                 "url": payload["url"],
                 "ok": payload["ok"],
                 "done": payload["done"],
                 "total": payload["total"],
+                "markdown": payload.get("markdown", ""),
+                "error": payload.get("error", ""),
             },
         )
 

@@ -95,6 +95,25 @@ function summaryAnswer() {
   }
 }
 
+/** Sample crawled Markdown for mock `read` events (full text, not capped). */
+function sampleMarkdown(resource, index) {
+  return [
+    `# ${resource.title}`,
+    '',
+    `Source index: ${index}`,
+    '',
+    resource.reason,
+    '',
+    '## Key ideas',
+    '',
+    '- Async Rust uses cooperative multitasking at `.await` points.',
+    '- A runtime polls futures and wakes them when I/O is ready.',
+    '- Prefer non-blocking APIs on the async executor thread.',
+    '',
+    `Read more at ${resource.url}`,
+  ].join('\n')
+}
+
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x')
@@ -144,11 +163,17 @@ http
       const toRead = picked.slice(0, Math.min(3, picked.length))
       for (const [i, resource] of toRead.entries()) {
         await sleep(500 + Math.random() * 400)
+        // Ranked index matches the 1-based position in the result list.
+        const index = picked.indexOf(resource) + 1
+        const ok = i !== 1
         send('read', {
+          index,
           url: resource.url,
-          ok: i !== 1,
+          ok,
           done: i + 1,
           total: toRead.length,
+          markdown: ok ? sampleMarkdown(resource, index) : '',
+          error: ok ? '' : 'Mock crawl failed: page was not ready in time',
         })
       }
       send('status', { stage: 'writing' })

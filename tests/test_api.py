@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ostra_agent import llm, nodes
-from ostra_agent.api import app
+from ostra_agent.api import app, custom_events
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
 from ostra_agent.errors import UserFacingError
@@ -33,6 +33,74 @@ def parse_sse(body):
         lines = dict(line.split(": ", 1) for line in block.splitlines())
         events.append((lines["event"], json.loads(lines["data"])))
     return events
+
+
+def test_custom_events_forwards_successful_read_with_markdown():
+    events = parse_sse(
+        "".join(
+            custom_events(
+                {
+                    "event": "read",
+                    "index": 2,
+                    "url": "https://example.com/ok",
+                    "ok": True,
+                    "done": 1,
+                    "total": 3,
+                    "markdown": "# Full crawled page",
+                    "error": "",
+                }
+            )
+        )
+    )
+
+    assert events == [
+        (
+            "read",
+            {
+                "index": 2,
+                "url": "https://example.com/ok",
+                "ok": True,
+                "done": 1,
+                "total": 3,
+                "markdown": "# Full crawled page",
+                "error": "",
+            },
+        )
+    ]
+
+
+def test_custom_events_forwards_failed_read_with_error():
+    events = parse_sse(
+        "".join(
+            custom_events(
+                {
+                    "event": "read",
+                    "index": 1,
+                    "url": "https://example.com/bad",
+                    "ok": False,
+                    "done": 2,
+                    "total": 2,
+                    "markdown": "",
+                    "error": "timeout",
+                }
+            )
+        )
+    )
+
+    assert events == [
+        (
+            "read",
+            {
+                "index": 1,
+                "url": "https://example.com/bad",
+                "ok": False,
+                "done": 2,
+                "total": 2,
+                "markdown": "",
+                "error": "timeout",
+            },
+        )
+    ]
 
 
 @pytest.fixture
@@ -163,6 +231,17 @@ def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkey
     assert sorted(data["done"] for data in reads) == [1, 2]
     assert sum(1 for data in reads if data["ok"]) == 1
     assert sum(1 for data in reads if not data["ok"]) == 1
+    ok_reads = [data for data in reads if data["ok"]]
+    bad_reads = [data for data in reads if not data["ok"]]
+    assert len(ok_reads) == 1
+    assert ok_reads[0]["markdown"] == "# ok"
+    assert ok_reads[0]["error"] == ""
+    assert isinstance(ok_reads[0]["index"], int)
+    assert ok_reads[0]["index"] >= 1
+    assert bad_reads[0]["markdown"] == ""
+    assert bad_reads[0]["error"]
+    assert isinstance(bad_reads[0]["index"], int)
+    assert bad_reads[0]["index"] >= 1
     assert events[-1] == ("done", {})
 
 
@@ -379,6 +458,9 @@ def test_stream_keeps_links_when_all_fetched_pages_fail(fake_agent, monkeypatch)
     reads = [data for event, data in events if event == "read"]
     assert reads
     assert all(not data["ok"] for data in reads)
+    assert all(data["markdown"] == "" for data in reads)
+    assert all(data["error"] for data in reads)
+    assert all(isinstance(data["index"], int) and data["index"] >= 1 for data in reads)
 
 
 def sentence_count(text: str) -> int:

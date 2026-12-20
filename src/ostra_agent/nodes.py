@@ -181,7 +181,8 @@ def fetch_sources(state: State) -> dict[str, Any]:
 
     Skips videos and pages beyond `RESEARCH_MAX_SOURCES`. When `OSTRA_CRAWLER_MCP_URL` is unset,
     returns no sources so the run keeps today's behaviour. A failed or slow page is recorded with
-    an error and does not stop the others. Progress is streamed as custom `read` events.
+    an error and does not stop the others. Progress is streamed as custom `read` events that
+    include `index`, the full crawled `markdown` (not capped here), and `error`.
 
     Args:
         state: The graph state. The step reads `resources`.
@@ -208,10 +209,13 @@ def fetch_sources(state: State) -> dict[str, Any]:
             writer(
                 {
                     "event": "read",
+                    "index": source.index,
                     "url": source.url,
                     "ok": not source.error,
                     "done": done,
                     "total": total,
+                    "markdown": source.markdown,
+                    "error": source.error,
                 }
             )
             fetched.append(source)

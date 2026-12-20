@@ -113,7 +113,7 @@ Events arrive in this order:
 | `status` | `{"stage": "ranking"}` |
 | `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` — ranked links, sent as soon as ranking finishes |
 | `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set and at least one non-video page is available to read |
-| `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
+| `read` | `{"index": 1, "url": "...", "ok": true, "done": 1, "total": 3, "markdown": "# ...", "error": ""}`, one per page as each finishes (same condition). `index` is the 1-based ranked position. `markdown` is the full crawled Markdown from ostra-crawler (not capped by `RESEARCH_MAX_PAGE_CHARS`; that limit applies only when notes are extracted for the model). On failure, `ok` is false, `markdown` is empty, and `error` holds the reason |
 | `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
 | `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result` |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
