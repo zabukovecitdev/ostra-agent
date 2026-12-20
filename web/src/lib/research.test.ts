@@ -171,6 +171,24 @@ describe('applyResearchEvent', () => {
     expect('answer' in state && state.answer).toBeFalsy()
   })
 
+  it('finishes with links only when writing starts but no answer arrives', () => {
+    let state: ResearchState = running({ stage: 'ranking' })
+    state = applyResearchEvent(state, topic, { type: 'result', resources: [link] })
+    state = applyResearchEvent(state, topic, { type: 'status', stage: 'reading' })
+    state = applyResearchEvent(state, topic, { type: 'status', stage: 'writing' })
+    expect(state).toMatchObject({ phase: 'running', stage: 'writing', resources: [link] })
+    expect('answer' in state && state.answer).toBeFalsy()
+
+    state = applyResearchEvent(state, topic, { type: 'done' })
+    expect(state).toEqual({
+      phase: 'done',
+      topic,
+      steps: expect.any(Array),
+      resources: [link],
+    })
+    expect('answer' in state && state.answer).toBeFalsy()
+  })
+
   it('keeps links and shows an error notice when the API fails after result', () => {
     let state: ResearchState = running({ stage: 'reading', resources: [link] })
     state = applyResearchEvent(state, topic, { type: 'error', code: 'gateway_unreachable' })
