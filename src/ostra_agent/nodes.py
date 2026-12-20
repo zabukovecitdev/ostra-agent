@@ -275,9 +275,9 @@ def write_answer(state: State) -> dict[str, Any]:
 
     Skips when there are no notes (crawler off or every page failed). Drops source
     indexes that are not in the notes. When the model gives no next topics, reuses
-    the related topics from earlier in the run. A bad model answer, or a gateway or
-    Langfuse failure in this step, leaves no answer and keeps the ranked links so
-    remember can still run.
+    the related topics from earlier in the run. A bad model answer, a gateway or
+    Langfuse failure, or a guide with fewer than three cited steps, leaves no
+    answer and keeps the ranked links so remember can still run.
 
     Args:
         state: The graph state. The step reads `topic`, `page_notes` and `related_topics`.
@@ -326,7 +326,7 @@ def format_notes(notes: list[PageNotes]) -> str:
     return "\n\n".join(blocks)
 
 
-def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) -> Answer:
+def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) -> Answer | None:
     """Keeps only real source indexes and fills empty next topics from related topics.
 
     Args:
@@ -335,10 +335,12 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
         related_topics: Fallback topics when the model gives none.
 
     Returns:
-        A cleaned answer. A summary has no steps. A guide keeps three to seven steps
-        that each cite at least one real note index. Steps with no valid citation are
-        dropped. Fewer than three usable steps become a summary. An overview with no
-        valid citation keeps an empty source list.
+        A cleaned answer, or None when a guide has fewer than three cited steps.
+        A summary has no steps. A guide keeps three to seven steps that each cite
+        at least one real note index. Steps with no valid citation are dropped
+        before the seven-step cap. An overview with no valid citation keeps an
+        empty source list. A short guide is not rewritten as a summary, because
+        the overview was written for steps that are no longer shown.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
@@ -346,7 +348,7 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
     )
     steps: list[GuideStep] = []
     if draft.format == "guide":
-        for step in draft.steps[:GUIDE_MAX_STEPS]:
+        for step in draft.steps:
             title = step.title.strip()
             explanation = step.explanation.strip()
             sources = keep_source_indexes(step.sources, allowed)
@@ -360,17 +362,17 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
                     sources=sources,
                 )
             )
+            if len(steps) == GUIDE_MAX_STEPS:
+                break
+        if len(steps) < GUIDE_MIN_STEPS:
+            return None
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
     if not next_topics:
         next_topics = [topic for topic in related_topics if topic]
-    answer_format = draft.format
-    if answer_format == "guide" and len(steps) < GUIDE_MIN_STEPS:
-        answer_format = "summary"
-        steps = []
     return Answer(
-        format=answer_format,
+        format=draft.format,
         overview=overview,
-        steps=steps if answer_format == "guide" else [],
+        steps=steps if draft.format == "guide" else [],
         next_topics=next_topics,
     )
 
