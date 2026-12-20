@@ -304,7 +304,7 @@ def test_stream_keeps_links_when_write_answer_returns_no_answer(fake_agent, monk
     page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
     monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
 
-    working_ask = nodes.ask
+    working_ask = nodes.ask  # type: ignore[attr-defined]  # the fake from fake_agent()
 
     def ask_with_uncited_answer(schema, prompt_name, **variables):
         if schema is Answer:
