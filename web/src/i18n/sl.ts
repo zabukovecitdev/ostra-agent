@@ -53,7 +53,8 @@ export const sl: Messages = {
   showAllSources: (n) =>
     plural('sl', n, {
       one: 'Prikaži {n} vir',
-      two: 'Prikaži oba {n} vira',
+      // Dual also covers 102, 202, … so include {n} without "oba" (which already means "both").
+      two: 'Prikaži {n} vira',
       few: 'Prikaži vse {n} vire',
       other: 'Prikaži vseh {n} virov',
     }),

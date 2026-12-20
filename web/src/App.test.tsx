@@ -1,6 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { t } from '@/i18n'
 import type { Answer, ResearchState, Resource } from '@/lib/research'
@@ -16,6 +18,10 @@ vi.mock('@/lib/research', async () => {
 })
 
 import App, { Results, SOURCE_PREVIEW_COUNT, Steps, sourcesExpandedForCite } from './App'
+
+afterEach(() => {
+  cleanup()
+})
 
 const resource: Resource = {
   url: 'https://example.com/docs',
@@ -368,21 +374,44 @@ describe('Results disclosure', () => {
     expect(html).not.toContain('aria-expanded')
   })
 
-  it('opens the compact list when a citation targets a source past the first five', () => {
-    const resources = manyResources(8)
+  it('knows which citation indexes need the compact list to open', () => {
     expect(sourcesExpandedForCite(5)).toBe(false)
     expect(sourcesExpandedForCite(6)).toBe(true)
     expect(sourcesExpandedForCite(8)).toBe(true)
+  })
+})
 
-    const afterCite = renderToStaticMarkup(
-      createElement(Results, {
-        resources,
-        highlight: { index: 8, key: 1 },
-        expanded: sourcesExpandedForCite(8),
-        onExpandedChange: () => {},
-      }),
-    )
-    expect(afterCite).toContain('id="source-8"')
-    expect(afterCite).toContain(t.showFewerSources)
+describe('citation click opens hidden sources', () => {
+  beforeEach(() => {
+    useResearchMock.mockReset()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it('opens the list and shows source 8 when that citation pill is clicked', async () => {
+    const user = userEvent.setup()
+    const resources = manyResources(8)
+    mockState({
+      phase: 'done',
+      topic: 'what is tokio',
+      steps: [],
+      resources,
+      answer: {
+        format: 'summary',
+        overview: { text: 'Tokio is an async runtime.', sources: [8] },
+        steps: [],
+        next_topics: [],
+      },
+    })
+
+    render(createElement(App))
+
+    expect(document.getElementById('source-8')).toBeNull()
+    expect(screen.getByRole('button', { name: t.showAllSources(8) })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: t.citationLabel(8) }))
+
+    expect(document.getElementById('source-8')).not.toBeNull()
+    expect(screen.getByRole('button', { name: t.showFewerSources })).toBeTruthy()
+    expect(screen.getByText('Source 8')).toBeTruthy()
   })
 })
