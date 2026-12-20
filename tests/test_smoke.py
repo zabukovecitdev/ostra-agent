@@ -26,7 +26,16 @@ from ostra_agent.api import app
 from ostra_agent.cli import main
 from ostra_agent.config import settings
 from ostra_agent.memory import open_memory, research_namespace
-from ostra_agent.models import NotesContent, Pick, RelatedTopics, Resource, SearchPlan, Selection
+from ostra_agent.models import (
+    Answer,
+    NotesContent,
+    Overview,
+    Pick,
+    RelatedTopics,
+    Resource,
+    SearchPlan,
+    Selection,
+)
 from ostra_agent.search import SearchHit
 
 client = TestClient(app)
@@ -51,6 +60,13 @@ def install_fake_research(monkeypatch: pytest.MonkeyPatch) -> None:
             return SearchPlan(queries=["a tutorial", "b docs"])
         if schema is NotesContent:
             return NotesContent(summary="short notes", key_points=["a"], steps=[], pitfalls=[])
+        if schema is Answer:
+            return Answer(
+                format="summary",
+                overview=Overview(text="summary", sources=[]),
+                steps=[],
+                next_topics=[],
+            )
         return Selection(picks=[Pick(index=i, kind="article", reason="good") for i in range(4)])
 
     monkeypatch.setattr(nodes, "ask", fake_ask)
@@ -195,8 +211,10 @@ def test_cli_prints_json_from_a_stubbed_run(
 
     assert main() == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload
-    assert payload[0]["url"].startswith("https://")
+    assert "resources" in payload
+    assert payload["resources"]
+    assert payload["resources"][0]["url"].startswith("https://")
+    assert "answer" in payload
 
 
 def test_cli_startup_fails_outside_local_even_with_user_id(tmp_path: Path) -> None:

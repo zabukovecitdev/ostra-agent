@@ -1,4 +1,5 @@
 import json
+import re
 
 # openai uses httpx2 (a fork of httpx), so its errors take httpx2 requests.
 import httpx2
@@ -11,7 +12,16 @@ from ostra_agent.api import app
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
 from ostra_agent.errors import UserFacingError
-from ostra_agent.models import NotesContent, Pick, RelatedTopics, SearchPlan, Selection
+from ostra_agent.models import (
+    Answer,
+    GuideStep,
+    NotesContent,
+    Overview,
+    Pick,
+    RelatedTopics,
+    SearchPlan,
+    Selection,
+)
 from ostra_agent.search import SearchHit
 
 client = TestClient(app)
@@ -43,6 +53,27 @@ def fake_agent(monkeypatch):
             return SearchPlan(queries=["a tutorial", "b docs"])
         if schema is NotesContent:
             return NotesContent(summary="short notes", key_points=["a"], steps=[], pitfalls=[])
+        if schema is Answer:
+            topic = str(variables.get("topic", ""))
+            indexes = [int(match) for match in re.findall(r"\[(\d+)\]", str(variables.get("notes", "")))]
+            cite = indexes[:1]
+            if "learn" in topic.lower() or "how to" in topic.lower():
+                return Answer(
+                    format="guide",
+                    overview=Overview(text="A short guide.", sources=[*cite, 99]),
+                    steps=[
+                        GuideStep(title="One", explanation="First.", try_this="", sources=cite),
+                        GuideStep(title="Two", explanation="Second.", try_this="", sources=cite),
+                        GuideStep(title="Three", explanation="Third.", try_this="", sources=[*cite, 99]),
+                    ],
+                    next_topics=[],
+                )
+            return Answer(
+                format="summary",
+                overview=Overview(text="A short summary.", sources=[*cite, 99]),
+                steps=[],
+                next_topics=["related"],
+            )
         return Selection(picks=[Pick(index=i, kind="article", reason="good") for i in range(4)])
 
     monkeypatch.setattr(nodes, "ask", fake_ask)
@@ -105,7 +136,15 @@ def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkey
         "searching",
         "ranking",
         "reading",
+        "writing",
     ]
+    assert "answer" in types
+    assert types.index("result") < types.index("answer")
+    assert types.index("answer") < types.index("done")
+    answer = next(data for event, data in events if event == "answer")
+    assert answer["format"] == "summary"
+    assert answer["overview"]["sources"]
+    assert set(answer["overview"]["sources"]) <= {1, 2}
     result = next(data for event, data in events if event == "result")
     assert len(result["resources"]) == 2
     status_reading_at = next(
@@ -200,3 +239,37 @@ def test_stream_validates_parameters():
 
 def test_healthz():
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_stream_writes_guide_for_learn_query(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+    monkeypatch.setattr(settings, "max_sources", 2)
+    page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
+    monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
+
+    params = {"topic": "learn rust async", "max_links": 2}
+    with client.stream("GET", "/research/stream", params=params) as response:
+        events = parse_sse(response.read().decode())
+
+    answer = next(data for event, data in events if event == "answer")
+    assert answer["format"] == "guide"
+    assert len(answer["steps"]) == 3
+    for step in answer["steps"]:
+        assert set(step["sources"]) <= {1, 2}
+    assert set(answer["overview"]["sources"]) <= {1, 2}
+
+
+def test_stream_writes_summary_for_what_is_query(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+    monkeypatch.setattr(settings, "max_sources", 2)
+    page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
+    monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
+
+    params = {"topic": "what is tokio", "max_links": 2}
+    with client.stream("GET", "/research/stream", params=params) as response:
+        events = parse_sse(response.read().decode())
+
+    answer = next(data for event, data in events if event == "answer")
+    assert answer["format"] == "summary"
+    assert answer["steps"] == []
+    assert set(answer["overview"]["sources"]) <= {1, 2}

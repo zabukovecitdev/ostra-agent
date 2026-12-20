@@ -28,6 +28,7 @@ from ostra_agent.prompts import (
     PROMPT_LABEL,
     RANK_PROMPT_NAME,
     RELATED_TOPICS_PROMPT_NAME,
+    WRITE_ANSWER_PROMPT_NAME,
 )
 from ostra_agent.tracing import start_langfuse
 
@@ -98,6 +99,25 @@ Rules:
 - Prefer concrete, useful wording. Drop ads, navigation, and fluff.
 - Output only JSON matching the given schema."""
 
+WRITE_ANSWER_TEXT = """You write the final learning answer from short notes about web pages.
+The learner's topic: {{topic}}
+
+Page notes (each block starts with its source index; cite only these indexes):
+{{notes}}
+
+Choose the format:
+- "guide" when the topic is a how-to or learn request (learn X, how to X, get started with X).
+  Write 3 to 7 steps. Each step has title, explanation, optional try_this, and sources.
+- "summary" when the topic is a short what-is or definition request.
+  Write an overview of 2 to 4 sentences and no steps.
+
+Rules:
+- overview.text: short intro for a guide, or the full summary for a summary.
+- overview.sources and each step's sources: 1-based indexes from the notes above.
+  Only use indexes that appear there. Prefer the most relevant ones.
+- next_topics: a few related things to learn next (empty list if none).
+- Output only JSON matching the given schema."""
+
 
 def main() -> None:
     """Creates the starting prompts in Langfuse and marks them for production.
@@ -124,6 +144,7 @@ def upload(force: bool) -> None:
         (PLAN_PROMPT_NAME, PLAN_TEXT),
         (RANK_PROMPT_NAME, RANK_TEXT),
         (EXTRACT_NOTES_PROMPT_NAME, EXTRACT_NOTES_TEXT),
+        (WRITE_ANSWER_PROMPT_NAME, WRITE_ANSWER_TEXT),
     ]
     for name, text in prompts:
         if not force and prompt_exists(langfuse, name):

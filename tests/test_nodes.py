@@ -1,6 +1,17 @@
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
-from ostra_agent.models import FetchedSource, NotesContent, RelatedTopics, Resource, SearchPlan, Selection
+from ostra_agent.models import (
+    Answer,
+    FetchedSource,
+    GuideStep,
+    NotesContent,
+    Overview,
+    PageNotes,
+    RelatedTopics,
+    Resource,
+    SearchPlan,
+    Selection,
+)
 from ostra_agent.nodes import (
     dedupe,
     expand_topics,
@@ -13,6 +24,7 @@ from ostra_agent.nodes import (
     plan,
     rank,
     read_ranked_page,
+    write_answer,
 )
 from ostra_agent.search import SearchHit
 
@@ -237,3 +249,114 @@ def test_notes_from_page_keeps_the_source_index(fake_model):
     assert notes is not None
     assert notes.index == 4
     assert notes.summary == "S"
+
+
+def page_notes(index, summary="s"):
+    return PageNotes(index=index, summary=summary, key_points=["p"], steps=[], pitfalls=[])
+
+
+def test_write_answer_skips_when_there_are_no_notes(fake_model):
+    model = fake_model(
+        Answer(
+            format="summary",
+            overview=Overview(text="should not run", sources=[]),
+            steps=[],
+            next_topics=[],
+        )
+    )
+
+    assert write_answer({"topic": "x", "page_notes": [], "related_topics": ["y"]}) == {"answer": None}
+    assert model.prompt is None
+
+
+def test_write_answer_guide_for_learn_query(fake_model):
+    model = fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="Learn Rust async step by step.", sources=[1, 99]),
+            steps=[
+                GuideStep(
+                    title="Futures",
+                    explanation="Start with Future.",
+                    try_this="Read a Future trait page.",
+                    sources=[1],
+                ),
+                GuideStep(
+                    title="async/await",
+                    explanation="Write async fn.",
+                    try_this="",
+                    sources=[1, 3],
+                ),
+                GuideStep(
+                    title="Runtime",
+                    explanation="Run with Tokio.",
+                    try_this="Cargo add tokio.",
+                    sources=[3, 3, 7],
+                ),
+            ],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1, "futures"), page_notes(3, "tokio")],
+            "related_topics": ["Tokio runtime", "Pin in Rust"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "guide"
+    assert result.overview.sources == [1]
+    assert [step.title for step in result.steps] == ["Futures", "async/await", "Runtime"]
+    assert result.steps[2].sources == [3]
+    assert result.next_topics == ["Tokio runtime", "Pin in Rust"]
+    assert model.schema is Answer
+    assert model.prompt.startswith("write-answer\ntopic: learn rust async\n")
+    assert "[1] summary: futures" in model.prompt
+    assert "[3] summary: tokio" in model.prompt
+
+
+def test_write_answer_summary_for_what_is_query(fake_model):
+    fake_model(
+        Answer(
+            format="summary",
+            overview=Overview(text="Tokio is an async runtime for Rust.", sources=[2, 8]),
+            steps=[
+                GuideStep(title="ignored", explanation="should drop", try_this="", sources=[2]),
+            ],
+            next_topics=["async Rust"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "what is tokio",
+            "page_notes": [page_notes(2, "tokio overview")],
+            "related_topics": ["futures"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "summary"
+    assert result.steps == []
+    assert result.overview.sources == [2]
+    assert result.next_topics == ["async Rust"]
+
+
+def test_write_answer_skips_when_the_model_answer_is_bad(monkeypatch):
+    def broken_ask(schema, prompt_name, **variables):
+        raise ValueError("Invalid json output")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", broken_ask)
+
+    result = write_answer(
+        {
+            "topic": "x",
+            "page_notes": [page_notes(1)],
+            "related_topics": [],
+        }
+    )
+
+    assert result == {"answer": None}

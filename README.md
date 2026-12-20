@@ -24,7 +24,10 @@ flowchart TD
    (DuckDuckGo-style metasearch, no API key). See [Search](#search).
 4. **rank**: results are de-duplicated, then the model picks the best ones *by index*,
    so it can only return URLs that the search actually found.
-5. **remember**: the run (topic, related topics, resources) is saved as a memory of the user in `USER_ID`.
+5. **fetch_sources** / **extract_notes** / **write_answer** (when ostra-crawler is set): read the top pages,
+   turn each into short notes, then write one guide or short summary that cites those notes by index.
+   Learning or how-to topics get a step-by-step guide; short what-is topics get a summary.
+6. **remember**: the run (topic, related topics, resources) is saved as a memory of the user in `USER_ID`.
    See [Memory](#memory).
 
 ## How the code fits together
@@ -42,15 +45,16 @@ so reading them in this order works:
 | `llm.py` | The chat model behind the AI gateway, `ask()`: fill a Langfuse prompt, send it, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
-| `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `remember`, and the rank helpers `dedupe()` and `to_resources()` |
+| `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `PageNotes`, `Answer`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
+| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `extract_notes`, `write_answer`, `remember`, and helpers such as `dedupe()` and `to_resources()` |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
 One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
 runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, then `fetch_sources`
-(when ostra-crawler is configured), then `remember`, and returns a list of `Resource`.
+(when ostra-crawler is configured), then `extract_notes`, then `write_answer` (a guide or short summary with
+citations), then `remember`, and returns a list of `Resource`.
 
 ## Setup
 
@@ -99,11 +103,15 @@ Events arrive in this order:
 | `status` | `{"stage": "searching"}` |
 | `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
 | `status` | `{"stage": "ranking"}` |
-| `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` |
+| `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` — ranked links, sent as soon as ranking finishes |
 | `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set |
 | `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
+| `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
+| `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, after writing (same condition). Source indexes match the numbered links in `result` |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
+
+Clients can show the links as soon as `result` arrives. The `answer` event comes later, after reading and writing, and always before `done`.
 
 The `code` of an `error` event says what kind of problem it is, so the web page can show its own
 text in the reader's language. The `message` is the same English line the CLI prints.
@@ -283,13 +291,15 @@ LANGFUSE_SECRET_KEY=sk-lf-...
 
 ### Prompts
 
-The agent uses three text prompts, each in the version labelled `production`:
+The agent uses text prompts, each in the version labelled `production`:
 
 | Name | Used by | Variables |
 | --- | --- | --- |
 | `related-topics` | `expand_topics` | `{{topic}}`, `{{k}}` (how many topics) |
 | `plan-queries` | `plan` | `{{topic}}`, `{{k}}` (how many queries) |
 | `rank-results` | `rank` | `{{topic}}`, `{{candidates}}` (the numbered search results), `{{k}}` (how many links) |
+| `extract-notes` | `extract_notes` | `{{topic}}`, `{{title}}`, `{{url}}`, `{{markdown}}` |
+| `write-answer` | `write_answer` | `{{topic}}`, `{{notes}}` (numbered page notes) |
 
 To create them, run this once on the host. The script is not in the Docker image, so
 `docker compose run` cannot run it:
@@ -316,8 +326,8 @@ the copy it already has.
 
 ### Tracing
 
-Every run of the agent is a trace: the `expand_topics`, `plan`, `search`, `rank` and `remember` steps, and each model
-call with its prompt, answer, token counts and timing.
+Every run of the agent is a trace: the `expand_topics`, `plan`, `search`, `rank`, `fetch_sources`, `extract_notes`,
+`write_answer` and `remember` steps, and each model call with its prompt, answer, token counts and timing.
 
 `tracing.run_config(run_id)` creates the Langfuse client from the settings and returns the
 `CallbackHandler`, the run name `research`, and metadata with the session id and the `ostra-agent` tag. `research()` and the API pass it to

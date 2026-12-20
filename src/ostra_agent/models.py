@@ -76,3 +76,36 @@ class PageNotes(BaseModel):
     key_points: list[str]
     steps: list[str]
     pitfalls: list[str]
+
+
+class Overview(BaseModel):
+    """Opening text of the final answer, with source citations by index."""
+
+    text: str = Field(description="Intro for a guide, or 2-4 sentences for a summary.")
+    sources: list[int] = Field(description="1-based indexes of page notes cited in the overview.")
+
+
+class GuideStep(BaseModel):
+    """One step in a learning guide, with source citations by index."""
+
+    title: str = Field(description="Short step title.")
+    explanation: str = Field(description="What to learn or do in this step.")
+    try_this: str = Field(default="", description="Optional short practice tip.")
+    sources: list[int] = Field(description="1-based indexes of page notes cited in this step.")
+
+
+class Answer(BaseModel):
+    """The model's final answer from all page notes: a guide or a short summary."""
+
+    format: Literal["guide", "summary"] = Field(
+        description="guide for how-to or learn queries; summary for short what-is queries."
+    )
+    overview: Overview
+    steps: list[GuideStep] = Field(
+        default_factory=list,
+        description="3-7 steps for a guide; empty for a summary.",
+    )
+    next_topics: list[str] = Field(
+        default_factory=list,
+        description="Related topics to learn next.",
+    )

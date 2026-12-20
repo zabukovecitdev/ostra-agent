@@ -31,8 +31,9 @@ def research_stream(
 
     The events arrive in this order: status, topics, status, plan, status, one search event
     per query, status, result, then when ostra-crawler is set a reading status and one read
-    event per page, then done. An error event replaces the rest when a step fails.
-    The done event is always last. The response headers stop proxies from holding the events back.
+    event per page, then when notes exist a writing status and an answer event, then done.
+    An error event replaces the rest when a step fails. The done event is always last.
+    The response headers stop proxies from holding the events back.
 
     Args:
         topic: What the user wants to learn about.
@@ -160,6 +161,27 @@ def step_events(step: str, output: dict[str, Any], progress: dict[str, int]) -> 
         yield sse("result", {"resources": resources})
         if settings.ostra_crawler_mcp_url:
             yield sse("status", {"stage": "reading"})
+    elif step in ("extract_notes", "write_answer"):
+        yield from answer_stage_events(step, output)
+
+
+def answer_stage_events(step: str, output: dict[str, Any]) -> Iterator[str]:
+    """Turns extract_notes and write_answer updates into SSE messages.
+
+    Args:
+        step: The graph step name.
+        output: The values the step returned.
+
+    Yields:
+        A writing status when notes exist, then an answer event when one was written.
+    """
+    if step == "extract_notes":
+        if output.get("page_notes"):
+            yield sse("status", {"stage": "writing"})
+        return
+    answer = output.get("answer")
+    if answer is not None:
+        yield sse("answer", answer.model_dump())
 
 
 def error_event(topic: str, error: BaseException) -> str:

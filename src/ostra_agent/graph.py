@@ -8,7 +8,7 @@ from langgraph.store.base import BaseStore
 
 from ostra_agent.config import settings
 from ostra_agent.memory import open_memory
-from ostra_agent.models import Resource
+from ostra_agent.models import Answer, Resource
 from ostra_agent.nodes import (
     ResearchInput,
     SearchTask,
@@ -21,6 +21,7 @@ from ostra_agent.nodes import (
     remember,
     run_search,
     send_to_search,
+    write_answer,
 )
 from ostra_agent.tracing import run_config
 
@@ -35,10 +36,25 @@ def research(topic: str, max_links: int = settings.max_links) -> list[Resource]:
     Returns:
         The best resources for the topic, best first.
     """
+    resources, _answer = research_run(topic, max_links)
+    return resources
+
+
+def research_run(topic: str, max_links: int = settings.max_links) -> tuple[list[Resource], Answer | None]:
+    """Runs the research agent and returns the ranked links and the written answer.
+
+    Args:
+        topic: What the user wants to learn about.
+        max_links: The maximum number of links to return.
+
+    Returns:
+        The ranked resources and the guide or summary when notes were available.
+    """
     start: ResearchInput = {"topic": topic, "max_links": max_links}
     result = research_graph.invoke(start, config=new_run_config())
     resources: list[Resource] = result["resources"]
-    return resources
+    answer: Answer | None = result.get("answer")
+    return resources, answer
 
 
 def new_run_config() -> RunnableConfig:
@@ -61,9 +77,9 @@ def build_research_agent(
     """Connects the steps from nodes.py into the research graph.
 
     The steps run in this order: expand_topics, plan, search (one per query, in parallel), rank,
-    fetch_sources, extract_notes, remember. The rank step waits until every search finishes.
-    fetch_sources is a no-op when ostra-crawler is not configured. extract_notes skips pages that
-    failed to fetch.
+    fetch_sources, extract_notes, write_answer, remember. The rank step waits until every search
+    finishes. fetch_sources is a no-op when ostra-crawler is not configured. extract_notes skips
+    pages that failed to fetch. write_answer skips when there are no notes.
 
     Args:
         checkpointer: Keeps the state of each run, by thread id.
@@ -79,6 +95,7 @@ def build_research_agent(
     builder.add_node("rank", rank)
     builder.add_node("fetch_sources", fetch_sources)
     builder.add_node("extract_notes", extract_notes)
+    builder.add_node("write_answer", write_answer)
     builder.add_node("remember", remember)
     builder.add_edge(START, "expand_topics")
     builder.add_edge("expand_topics", "plan")
@@ -86,7 +103,8 @@ def build_research_agent(
     builder.add_edge("search", "rank")
     builder.add_edge("rank", "fetch_sources")
     builder.add_edge("fetch_sources", "extract_notes")
-    builder.add_edge("extract_notes", "remember")
+    builder.add_edge("extract_notes", "write_answer")
+    builder.add_edge("write_answer", "remember")
     builder.add_edge("remember", END)
     return builder.compile(checkpointer=checkpointer, store=store)
 

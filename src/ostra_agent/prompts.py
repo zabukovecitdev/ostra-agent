@@ -13,6 +13,7 @@ RELATED_TOPICS_PROMPT_NAME = "related-topics"
 PLAN_PROMPT_NAME = "plan-queries"
 RANK_PROMPT_NAME = "rank-results"
 EXTRACT_NOTES_PROMPT_NAME = "extract-notes"
+WRITE_ANSWER_PROMPT_NAME = "write-answer"
 PROMPT_LABEL = "production"
 FETCH_TIMEOUT_SECONDS = 5
 FETCH_RETRIES = 1

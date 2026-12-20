@@ -18,8 +18,11 @@ from ostra_agent.errors import UserFacingError
 from ostra_agent.llm import BAD_ANSWER_ERRORS, ask
 from ostra_agent.memory import research_namespace
 from ostra_agent.models import (
+    Answer,
     FetchedSource,
+    GuideStep,
     NotesContent,
+    Overview,
     PageNotes,
     RelatedTopics,
     Resource,
@@ -31,6 +34,7 @@ from ostra_agent.prompts import (
     PLAN_PROMPT_NAME,
     RANK_PROMPT_NAME,
     RELATED_TOPICS_PROMPT_NAME,
+    WRITE_ANSWER_PROMPT_NAME,
 )
 from ostra_agent.search import SearchHit, search_web
 
@@ -39,6 +43,7 @@ log = logging.getLogger(__name__)
 # Related topics should be varied, so this step lets the model be more creative.
 # The other steps use temperature 0 for repeatable answers.
 RELATED_TOPICS_TEMPERATURE = 0.8
+GUIDE_MAX_STEPS = 7
 
 
 class ResearchInput(TypedDict):
@@ -60,6 +65,7 @@ class State(TypedDict):
     resources: list[Resource]
     fetched_sources: list[FetchedSource]
     page_notes: list[PageNotes]
+    answer: Answer | None
 
 
 class SearchTask(TypedDict):
@@ -248,6 +254,121 @@ def extract_notes(state: State) -> dict[str, Any]:
                 notes.append(page_notes)
     notes.sort(key=lambda item: item.index)
     return {"page_notes": notes}
+
+
+def write_answer(state: State) -> dict[str, Any]:
+    """Writes one final guide or summary from all page notes.
+
+    Skips when there are no notes (crawler off or every page failed). Drops source
+    indexes that are not in the notes. When the model gives no next topics, reuses
+    the related topics from earlier in the run. A bad model answer leaves no answer
+    and keeps the ranked links.
+
+    Args:
+        state: The graph state. The step reads `topic`, `page_notes` and `related_topics`.
+
+    Returns:
+        The update for `answer`: a cleaned Answer, or None when skipped or unusable.
+    """
+    notes = state.get("page_notes", [])
+    if not notes:
+        return {"answer": None}
+
+    allowed = {item.index for item in notes}
+    try:
+        draft = ask(
+            Answer,
+            WRITE_ANSWER_PROMPT_NAME,
+            topic=state["topic"],
+            notes=format_notes(notes),
+        )
+    except BAD_ANSWER_ERRORS as error:
+        log.warning("could not write answer for %r: %s", state["topic"], error)
+        return {"answer": None}
+
+    related = state.get("related_topics", [])
+    return {"answer": clean_answer(draft, allowed, related)}
+
+
+def format_notes(notes: list[PageNotes]) -> str:
+    """Writes page notes as numbered blocks for the write-answer prompt.
+
+    Args:
+        notes: Notes with their source indexes.
+
+    Returns:
+        One block per page, starting with the source index.
+    """
+    blocks = []
+    for item in notes:
+        lines = [
+            f"[{item.index}] summary: {item.summary}",
+            "key_points: " + (", ".join(item.key_points) or "(none)"),
+            "steps: " + (", ".join(item.steps) or "(none)"),
+            "pitfalls: " + (", ".join(item.pitfalls) or "(none)"),
+        ]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) -> Answer:
+    """Keeps only real source indexes and fills empty next topics from related topics.
+
+    Args:
+        draft: The model's answer.
+        allowed: Source indexes that exist in the page notes.
+        related_topics: Fallback topics when the model gives none.
+
+    Returns:
+        A cleaned answer. A summary has no steps. A guide keeps at most seven steps.
+    """
+    overview = Overview(
+        text=draft.overview.text.strip(),
+        sources=keep_source_indexes(draft.overview.sources, allowed),
+    )
+    steps: list[GuideStep] = []
+    if draft.format == "guide":
+        for step in draft.steps[:GUIDE_MAX_STEPS]:
+            title = step.title.strip()
+            explanation = step.explanation.strip()
+            if not title or not explanation:
+                continue
+            steps.append(
+                GuideStep(
+                    title=title,
+                    explanation=explanation,
+                    try_this=step.try_this.strip(),
+                    sources=keep_source_indexes(step.sources, allowed),
+                )
+            )
+    next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
+    if not next_topics:
+        next_topics = [topic for topic in related_topics if topic]
+    return Answer(
+        format=draft.format,
+        overview=overview,
+        steps=steps if draft.format == "guide" else [],
+        next_topics=next_topics,
+    )
+
+
+def keep_source_indexes(indexes: list[int], allowed: set[int]) -> list[int]:
+    """Keeps source indexes that exist in the notes, in order, without repeats.
+
+    Args:
+        indexes: Indexes the model cited.
+        allowed: Indexes that exist in the page notes.
+
+    Returns:
+        The valid indexes only.
+    """
+    kept: list[int] = []
+    seen: set[int] = set()
+    for index in indexes:
+        if index in allowed and index not in seen:
+            seen.add(index)
+            kept.append(index)
+    return kept
 
 
 def notes_from_page(topic: str, source: FetchedSource) -> PageNotes | None:
