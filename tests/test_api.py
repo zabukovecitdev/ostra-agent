@@ -187,11 +187,16 @@ def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkey
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 2)
     monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    # SSE read events must keep the full crawled text; RESEARCH_MAX_PAGE_CHARS only
+    # truncates later when notes are extracted for the model.
+    monkeypatch.setattr(settings, "max_page_chars", 10)
+    full_markdown = "abcdefghijklmnop"
+    assert len(full_markdown) > settings.max_page_chars
 
     def fake_fetch_page(url):
         if "tutorial" in url:
             raise RuntimeError("timeout")
-        return Page(url=url, done=True, status="completed", markdown="# ok")
+        return Page(url=url, done=True, status="completed", markdown=full_markdown)
 
     monkeypatch.setattr(nodes, "fetch_page", fake_fetch_page)
 
@@ -229,19 +234,19 @@ def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkey
     assert len(reads) == 2
     assert {data["total"] for data in reads} == {2}
     assert sorted(data["done"] for data in reads) == [1, 2]
+    assert {data["index"] for data in reads} == {1, 2}
+    for data in reads:
+        assert result["resources"][data["index"] - 1]["url"] == data["url"]
     assert sum(1 for data in reads if data["ok"]) == 1
     assert sum(1 for data in reads if not data["ok"]) == 1
     ok_reads = [data for data in reads if data["ok"]]
     bad_reads = [data for data in reads if not data["ok"]]
     assert len(ok_reads) == 1
-    assert ok_reads[0]["markdown"] == "# ok"
+    assert ok_reads[0]["markdown"] == full_markdown
+    assert len(ok_reads[0]["markdown"]) > settings.max_page_chars
     assert ok_reads[0]["error"] == ""
-    assert isinstance(ok_reads[0]["index"], int)
-    assert ok_reads[0]["index"] >= 1
     assert bad_reads[0]["markdown"] == ""
-    assert bad_reads[0]["error"]
-    assert isinstance(bad_reads[0]["index"], int)
-    assert bad_reads[0]["index"] >= 1
+    assert bad_reads[0]["error"] == "timeout"
     assert events[-1] == ("done", {})
 
 
@@ -459,8 +464,10 @@ def test_stream_keeps_links_when_all_fetched_pages_fail(fake_agent, monkeypatch)
     assert reads
     assert all(not data["ok"] for data in reads)
     assert all(data["markdown"] == "" for data in reads)
-    assert all(data["error"] for data in reads)
-    assert all(isinstance(data["index"], int) and data["index"] >= 1 for data in reads)
+    assert all(data["error"] == "timeout" for data in reads)
+    assert {data["index"] for data in reads} == {1, 2}
+    for data in reads:
+        assert result["resources"][data["index"] - 1]["url"] == data["url"]
 
 
 def sentence_count(text: str) -> int:

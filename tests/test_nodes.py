@@ -124,6 +124,11 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 3)
     monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    # Streamed read events must keep the full crawled text; RESEARCH_MAX_PAGE_CHARS only
+    # truncates later when notes are extracted for the model.
+    monkeypatch.setattr(settings, "max_page_chars", 10)
+    full_markdown = "abcdefghijklmnop"
+    assert len(full_markdown) > settings.max_page_chars
     calls: list[str] = []
     streamed: list[dict[str, Any]] = []
 
@@ -133,7 +138,7 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
             raise RuntimeError("crawl down")
         if url.endswith("/slow"):
             return Page(url=url, done=False)
-        return Page(url=url, done=True, status="completed", markdown=f"# {url}")
+        return Page(url=url, done=True, status="completed", markdown=full_markdown)
 
     monkeypatch.setattr("ostra_agent.nodes.fetch_page", fake_fetch_page)
     monkeypatch.setattr("ostra_agent.nodes.progress_writer", lambda: streamed.append)
@@ -147,7 +152,7 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
     result = fetch_sources({"resources": resources})["fetched_sources"]
 
     assert [source.index for source in result] == [1, 3, 4]
-    assert result[0].markdown == "# https://a.com/ok"
+    assert result[0].markdown == full_markdown
     assert result[0].error == ""
     assert result[1].error == "crawl down"
     assert result[1].markdown == ""
@@ -160,7 +165,8 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
     assert sorted(event["done"] for event in streamed) == [1, 2, 3]
     by_index = {event["index"]: event for event in streamed}
     assert by_index[1]["ok"] is True
-    assert by_index[1]["markdown"] == "# https://a.com/ok"
+    assert by_index[1]["markdown"] == full_markdown
+    assert len(by_index[1]["markdown"]) > settings.max_page_chars
     assert by_index[1]["error"] == ""
     assert by_index[1]["url"] == "https://a.com/ok"
     assert by_index[3]["ok"] is False
