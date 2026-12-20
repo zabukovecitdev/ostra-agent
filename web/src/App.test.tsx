@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -739,14 +739,17 @@ describe('GuideView', () => {
     await user.keyboard('{Alt>}{ArrowRight}{/Alt}')
     expect(screen.getByText(t.stepOf(1, 3))).toBeTruthy()
 
-    // Safari-like: a later mouse click can leave focus on <body>.
+    // Safari-like: later navigation can leave focus on <body>. fireEvent.click
+    // must not move focus onto the dot the way user.click would.
     document.body.focus()
-    await user.click(screen.getByRole('button', { name: t.goToStep(3) }))
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.click(screen.getByRole('button', { name: t.goToStep(3) }))
     expect(screen.getByText(t.stepOf(3, 3))).toBeTruthy()
+    expect(document.activeElement).toBe(document.body)
 
     // Allow layout/rAF/timeout handoff slots to run if a stale mark wrongly remains.
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))
-    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: t.previousStep }))
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('does not move focus after a no-op ArrowLeft then a last-step dot click on body', async () => {
@@ -759,11 +762,13 @@ describe('GuideView', () => {
     expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
 
     document.body.focus()
-    await user.click(screen.getByRole('button', { name: t.goToStep(2) }))
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.click(screen.getByRole('button', { name: t.goToStep(2) }))
     expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+    expect(document.activeElement).toBe(document.body)
 
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))
-    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: t.previousStep }))
+    expect(document.activeElement).toBe(document.body)
   })
 
 })
