@@ -165,14 +165,28 @@ describe('applyResearchEvent', () => {
     })
   })
 
-  it('clears search progress when reading starts after result', () => {
-    let state: ResearchState = running({ stage: 'searching', done: 7, total: 7 })
+  it('keeps the plan total when searching starts, then clears it when reading starts', () => {
+    let state: ResearchState = running({ stage: 'planning' })
+    state = applyResearchEvent(state, topic, {
+      type: 'plan',
+      queries: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+    })
+    expect(state).toMatchObject({ phase: 'running', total: 7 })
+
+    state = applyResearchEvent(state, topic, { type: 'status', stage: 'searching' })
+    expect(state).toMatchObject({ phase: 'running', stage: 'searching', done: 0, total: 7 })
+
+    state = applyResearchEvent(state, topic, {
+      type: 'search',
+      query: 'a',
+      hits: 3,
+      done: 7,
+      total: 7,
+    })
     state = applyResearchEvent(state, topic, { type: 'status', stage: 'ranking' })
     expect(state).toMatchObject({ phase: 'running', stage: 'ranking', done: 0, total: 0 })
 
     state = applyResearchEvent(state, topic, { type: 'result', resources: [link] })
-    expect(state).toMatchObject({ phase: 'running', resources: [link], done: 0, total: 0 })
-
     state = applyResearchEvent(state, topic, { type: 'status', stage: 'reading' })
     expect(state).toMatchObject({ phase: 'running', stage: 'reading', done: 0, total: 0 })
 
@@ -184,6 +198,18 @@ describe('applyResearchEvent', () => {
       total: 3,
     })
     expect(state).toMatchObject({ phase: 'running', stage: 'reading', done: 1, total: 3 })
+  })
+
+  it('trims and dedupes related topics from the topics event', () => {
+    const state = applyResearchEvent(running(), topic, {
+      type: 'topics',
+      related: [' Tokio ', 'Tokio', '', 'Pin', 'Pin'],
+    })
+    expect(state).toMatchObject({
+      phase: 'running',
+      steps: [{ id: 'topics', tags: ['Tokio', 'Pin'] }],
+    })
+    expect(state.phase === 'running' && state.steps[0]?.label).toContain('2')
   })
 
   it('finishes with links only when there is no answer', () => {

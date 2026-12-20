@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUpRight, Check, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
 import { kindLabel, t } from '@/i18n'
-import { nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
+import { applySourceHighlightClass, nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
 import {
   useResearch,
   type Answer,
@@ -49,6 +49,7 @@ export default function App() {
 
   return (
     <main className="min-h-dvh px-6 pb-24">
+      <h1 className="sr-only">{t.pageTitle}</h1>
       {/* Shrinks once a search starts, so the form glides up to make room. */}
       <div
         aria-hidden
@@ -360,6 +361,34 @@ function TopicPills({
   )
 }
 
+/**
+ * Applies the highlight class without remounting, so focus on the link is kept
+ * when the same citation is activated again.
+ */
+function SourceHighlightFrame({
+  active,
+  flashKey,
+  children,
+}: {
+  active: boolean
+  flashKey: number
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    applySourceHighlightClass(el, active)
+  }, [active, flashKey])
+
+  return (
+    <div ref={ref} className="rounded-xl">
+      {children}
+    </div>
+  )
+}
+
 function Results({
   resources,
   highlight,
@@ -382,10 +411,7 @@ function Results({
               style={{ animationDelay: `${150 + i * 70}ms` }}
             >
               {/* Highlight lives on an inner node so it does not share fade-up's animation. */}
-              <div
-                key={active ? `flash-${highlight.key}` : 'idle'}
-                className={cn('rounded-xl', active && 'source-highlight')}
-              >
+              <SourceHighlightFrame active={active} flashKey={active ? highlight.key : 0}>
                 <a
                   href={r.url}
                   target="_blank"
@@ -418,7 +444,7 @@ function Results({
                     {r.reason && <span className="text-muted-foreground line-clamp-2 text-sm">{r.reason}</span>}
                   </span>
                 </a>
-              </div>
+              </SourceHighlightFrame>
             </li>
           )
         })}

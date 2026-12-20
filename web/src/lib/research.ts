@@ -122,14 +122,21 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
   switch (event.type) {
     case 'status':
       if (state.phase !== 'running') return state
-      // Clear search/read counters so a new stage does not reuse the previous progress.
+      // Searching keeps the plan's total so the label can show "0 of N" before the first hit.
+      // Other stages clear both counters so reading does not reuse search progress.
+      if (event.stage === 'searching') {
+        return { ...state, stage: event.stage, done: 0 }
+      }
       return { ...state, stage: event.stage, done: 0, total: 0 }
-    case 'topics':
-      if (state.phase !== 'running' || !event.related.length) return state
+    case 'topics': {
+      if (state.phase !== 'running') return state
+      const related = stringList(event.related)
+      if (!related.length) return state
       return {
         ...state,
-        steps: [...state.steps, { id: 'topics', label: t.steps.relatedTopics(event.related.length), tags: event.related }],
+        steps: [...state.steps, { id: 'topics', label: t.steps.relatedTopics(related.length), tags: related }],
       }
+    }
     case 'plan':
       if (state.phase !== 'running') return state
       return {
