@@ -50,7 +50,7 @@ so reading them in this order works:
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
 | `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `PageNotes`, `Answer`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
 | `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `extract_notes`, `write_answer`, `remember`, and helpers such as `dedupe()` and `to_resources()` |
-| `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
+| `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph`, `research_run()`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
@@ -88,7 +88,7 @@ for r in research("vector databases"):
 
 `ostra-agent-api` serves the agent over HTTP. Progress is streamed as
 [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events),
-so a client sees each step as it happens and gets the links at the end.
+so a client sees each step as it happens and can show the links as soon as ranking finishes.
 
 ```bash
 uv run ostra-agent-api --host 127.0.0.1 --port 8000
