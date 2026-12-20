@@ -1,5 +1,6 @@
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
+from ostra_agent.errors import UserFacingError
 from ostra_agent.models import (
     Answer,
     FetchedSource,
@@ -212,11 +213,10 @@ def test_extract_notes_drops_only_the_failed_page(monkeypatch):
             raise ValueError("Invalid json output")
         if variables["url"].endswith("/boom"):
             raise RuntimeError("unexpected worker failure")
-        # model_construct skips max_length so short_list can be checked
-        return NotesContent.model_construct(
+        return NotesContent(
             summary=f"notes for {variables['title']}",
-            key_points=["a", "b", "c", "d", "e", "f"],
-            steps=[" ", "step"],
+            key_points=["a"],
+            steps=["step"],
             pitfalls=[],
         )
 
@@ -236,9 +236,56 @@ def test_extract_notes_drops_only_the_failed_page(monkeypatch):
     assert sorted(calls) == ["https://a.com/bad", "https://a.com/boom", "https://a.com/ok"]
     assert [notes.index for notes in result] == [1]
     assert result[0].summary == "notes for OK"
-    assert result[0].key_points == ["a", "b", "c", "d", "e"]
+    assert result[0].key_points == ["a"]
     assert result[0].steps == ["step"]
     assert result[0].pitfalls == []
+
+
+def test_extract_notes_drops_a_page_when_gateway_fails(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_ask(schema, prompt_name, **variables):
+        if variables["url"].endswith("/down"):
+            raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+        return NotesContent(summary="kept", key_points=["one"], steps=[], pitfalls=[])
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    result = extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [
+                fetched(1, "https://a.com/ok", "OK", markdown="# ok"),
+                fetched(2, "https://a.com/down", "Down", markdown="# down"),
+            ],
+        }
+    )["page_notes"]
+
+    assert [notes.index for notes in result] == [1]
+    assert result[0].summary == "kept"
+
+
+def test_extract_notes_trims_lists_longer_than_five(fake_model):
+    fake_model(
+        NotesContent(
+            summary="long lists",
+            key_points=["a", "b", "c", "d", "e", "f"],
+            steps=["1", "2", "3", "4", "5", "6"],
+            pitfalls=["p1", "p2", "p3", "p4", "p5", "p6"],
+        )
+    )
+
+    result = extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [fetched(1, markdown="# page")],
+        }
+    )["page_notes"]
+
+    assert len(result) == 1
+    assert result[0].key_points == ["a", "b", "c", "d", "e"]
+    assert result[0].steps == ["1", "2", "3", "4", "5"]
+    assert result[0].pitfalls == ["p1", "p2", "p3", "p4", "p5"]
 
 
 def test_notes_from_page_keeps_the_source_index(fake_model):
