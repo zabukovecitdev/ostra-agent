@@ -32,6 +32,9 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
 
 export default function App() {
   const [topic, setTopic] = useState('')
+  // Bumps only when a search starts, so Progress keeps local expand / highlight
+  // state across running → done, and still remounts on a repeated search.
+  const [searchKey, setSearchKey] = useState(0)
   const { state, start } = useResearch()
   const idle = state.phase === 'idle'
   const running = state.phase === 'running'
@@ -47,16 +50,21 @@ export default function App() {
     toast.error(title, { id: 'research-error', description, duration: 10_000 })
   }, [state])
 
+  function beginSearch(value: string) {
+    setSearchKey((n) => n + 1)
+    start(value)
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault()
-    start(topic)
+    beginSearch(topic)
   }
 
   function searchTopic(next: string) {
     const value = next.trim()
     if (!value || running) return
     setTopic(value)
-    start(value)
+    beginSearch(value)
   }
 
   return (
@@ -112,15 +120,8 @@ export default function App() {
           </div>
         </form>
 
-        {/* Remount per topic and per run so expand / highlight state does not carry over,
-            including a second search for the same topic. */}
-        {!idle && (
-          <Progress
-            key={`${state.topic}:${running ? 'running' : 'settled'}`}
-            state={state}
-            onSearchTopic={searchTopic}
-          />
-        )}
+        {/* Remount per search (including the same topic again), not when a run settles. */}
+        {!idle && <Progress key={searchKey} state={state} onSearchTopic={searchTopic} />}
       </div>
       <Toaster
         closeButton

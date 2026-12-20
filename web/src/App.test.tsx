@@ -415,3 +415,97 @@ describe('citation click opens hidden sources', () => {
     expect(screen.getByText('Source 8')).toBeTruthy()
   })
 })
+
+describe('Progress remount on search', () => {
+  beforeEach(() => {
+    useResearchMock.mockReset()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  const summaryWithSources = {
+    format: 'summary' as const,
+    overview: { text: 'Tokio is an async runtime.', sources: [8] },
+    steps: [] as Answer['steps'],
+    next_topics: [] as string[],
+  }
+
+  it('keeps the expanded source list when a run goes from running to done', async () => {
+    const user = userEvent.setup()
+    const resources = manyResources(8)
+    const start = vi.fn()
+    const runningState: ResearchState = {
+      phase: 'running',
+      topic: 'what is tokio',
+      stage: 'writing',
+      done: 0,
+      total: 0,
+      steps: [],
+      resources,
+      answer: summaryWithSources,
+    }
+    const doneState: ResearchState = {
+      phase: 'done',
+      topic: 'what is tokio',
+      steps: [],
+      resources,
+      answer: summaryWithSources,
+    }
+
+    useResearchMock.mockReturnValue({ state: runningState, start, reset: vi.fn() })
+    const { rerender } = render(createElement(App))
+
+    await user.click(screen.getByRole('button', { name: t.showAllSources(8) }))
+    expect(document.getElementById('source-8')).not.toBeNull()
+    expect(screen.getByRole('button', { name: t.showFewerSources })).toBeTruthy()
+
+    useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
+    rerender(createElement(App))
+
+    // Progress must not remount when the run settles, or expand state is lost.
+    expect(document.getElementById('source-8')).not.toBeNull()
+    expect(screen.getByRole('button', { name: t.showFewerSources })).toBeTruthy()
+  })
+
+  it('collapses sources again after a repeated search for the same topic', async () => {
+    const user = userEvent.setup()
+    const resources = manyResources(8)
+    const start = vi.fn()
+    const doneState: ResearchState = {
+      phase: 'done',
+      topic: 'what is tokio',
+      steps: [],
+      resources,
+      answer: summaryWithSources,
+    }
+
+    useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
+    const { rerender } = render(createElement(App))
+
+    await user.click(screen.getByRole('button', { name: t.showAllSources(8) }))
+    expect(document.getElementById('source-8')).not.toBeNull()
+
+    await user.type(screen.getByLabelText(t.topicLabel), 'what is tokio')
+    await user.click(screen.getByRole('button', { name: t.search }))
+    expect(start).toHaveBeenCalledWith('what is tokio')
+
+    useResearchMock.mockReturnValue({
+      state: {
+        phase: 'running',
+        topic: 'what is tokio',
+        stage: 'exploring',
+        done: 0,
+        total: 0,
+        steps: [],
+      },
+      start,
+      reset: vi.fn(),
+    })
+    rerender(createElement(App))
+
+    useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
+    rerender(createElement(App))
+
+    expect(document.getElementById('source-8')).toBeNull()
+    expect(screen.getByRole('button', { name: t.showAllSources(8) })).toBeTruthy()
+  })
+})
