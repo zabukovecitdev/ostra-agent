@@ -59,6 +59,12 @@ export type Messages = {
   nextTopicsLabel: string
   sourcesLabel: string
   tryThisLabel: string
+  /** Compact line after a run finishes: how many progress steps are hidden. */
+  completedSteps: (n: number) => string
+  /** Screen-reader / button hint when the finished log is collapsed. */
+  expandSteps: string
+  /** Screen-reader / button hint when the finished log is expanded. */
+  collapseSteps: string
   citationLabel: (n: number) => string
   searchTopic: (topic: string) => string
   kinds: Record<ResourceKind, string>

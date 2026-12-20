@@ -72,11 +72,21 @@ describe('catalogs', () => {
       expect(messages.closeToast, locale).toBeTruthy()
       expect(messages.notificationsLabel, locale).toBeTruthy()
       expect(messages.opensInNewTab, locale).toBeTruthy()
+      expect(messages.expandSteps, locale).toBeTruthy()
+      expect(messages.collapseSteps, locale).toBeTruthy()
+      expect(messages.completedSteps(3), locale).toContain('3')
       for (const code of errorCodes) {
         expect(messages.errors[code].title, `${locale} ${code}`).toBeTruthy()
         expect(messages.errors[code].description, `${locale} ${code}`).toBeTruthy()
       }
     }
+  })
+
+  it('uses Slovenian plurals for the collapsed research-steps line', () => {
+    expect(sl.completedSteps(1)).toBe('1 korak iskanja')
+    expect(sl.completedSteps(2)).toBe('2 koraka iskanja')
+    expect(sl.completedSteps(3)).toBe('3 koraki iskanja')
+    expect(sl.completedSteps(5)).toBe('5 korakov iskanja')
   })
 
   it('maps unknown error codes and link kinds to a safe fallback', () => {

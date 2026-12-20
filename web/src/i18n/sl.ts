@@ -50,6 +50,15 @@ export const sl: Messages = {
   nextTopicsLabel: 'Naslednje teme',
   sourcesLabel: 'Viri',
   tryThisLabel: 'Poskusi to',
+  completedSteps: (n) =>
+    plural('sl', n, {
+      one: '{n} korak iskanja',
+      two: '{n} koraka iskanja',
+      few: '{n} koraki iskanja',
+      other: '{n} korakov iskanja',
+    }),
+  expandSteps: 'Prikaži korake iskanja',
+  collapseSteps: 'Skrij korake iskanja',
   citationLabel: (n) => `Pojdi na vir ${n}`,
   searchTopic: (topic) => `Išči „${topic}“`,
   kinds: {

@@ -32,6 +32,10 @@ export const de: Messages = {
   nextTopicsLabel: 'Nächste Themen',
   sourcesLabel: 'Quellen',
   tryThisLabel: 'Probiere das',
+  completedSteps: (n) =>
+    plural('de', n, { one: '{n} Rechercheschritt', other: '{n} Rechercheschritte' }),
+  expandSteps: 'Rechercheschritte anzeigen',
+  collapseSteps: 'Rechercheschritte ausblenden',
   citationLabel: (n) => `Zur Quelle ${n}`,
   searchTopic: (topic) => `„${topic}“ suchen`,
   kinds: {

@@ -33,6 +33,10 @@ export const es: Messages = {
   nextTopicsLabel: 'Temas siguientes',
   sourcesLabel: 'Fuentes',
   tryThisLabel: 'Prueba esto',
+  completedSteps: (n) =>
+    plural('es', n, { one: '{n} paso de investigación', other: '{n} pasos de investigación' }),
+  expandSteps: 'Mostrar pasos de investigación',
+  collapseSteps: 'Ocultar pasos de investigación',
   citationLabel: (n) => `Ir a la fuente ${n}`,
   searchTopic: (topic) => `Buscar “${topic}”`,
   kinds: {
