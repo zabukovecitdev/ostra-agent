@@ -104,9 +104,9 @@ export function parseAnswer(payload: unknown): Answer | null {
   if (data.format !== 'guide' && data.format !== 'summary') return null
   if (!data.overview || typeof data.overview !== 'object') return null
   const overviewRaw = data.overview as Record<string, unknown>
-  if (typeof overviewRaw.text !== 'string') return null
+  if (typeof overviewRaw.text !== 'string' || !overviewRaw.text.trim()) return null
   const overview: Overview = {
-    text: overviewRaw.text,
+    text: overviewRaw.text.trim(),
     sources: numberList(overviewRaw.sources),
   }
   const steps = Array.isArray(data.steps) ? data.steps.flatMap((step) => parseGuideStep(step) ?? []) : []

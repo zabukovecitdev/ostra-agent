@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { applySourceHighlightClass, nextSourceHighlight } from './highlight'
 
@@ -16,19 +16,28 @@ describe('nextSourceHighlight', () => {
 })
 
 describe('applySourceHighlightClass', () => {
-  it('removes and re-adds the class on the same node so the animation can restart', () => {
-    const remove = vi.fn()
-    const add = vi.fn()
-    const el = { classList: { remove, add }, offsetWidth: 1 }
+  it('reads offsetWidth between remove and add so the animation can restart', () => {
+    const order: string[] = []
+    const el = {
+      classList: {
+        remove: (name: string) => {
+          order.push(`remove:${name}`)
+        },
+        add: (name: string) => {
+          order.push(`add:${name}`)
+        },
+      },
+      get offsetWidth() {
+        order.push('offsetWidth')
+        return 1
+      },
+    }
 
     applySourceHighlightClass(el, true)
-    expect(remove).toHaveBeenCalledWith('source-highlight')
-    expect(add).toHaveBeenCalledWith('source-highlight')
+    expect(order).toEqual(['remove:source-highlight', 'offsetWidth', 'add:source-highlight'])
 
-    remove.mockClear()
-    add.mockClear()
+    order.length = 0
     applySourceHighlightClass(el, false)
-    expect(remove).toHaveBeenCalledWith('source-highlight')
-    expect(add).not.toHaveBeenCalled()
+    expect(order).toEqual(['remove:source-highlight'])
   })
 })

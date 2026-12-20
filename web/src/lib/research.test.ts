@@ -129,6 +129,8 @@ describe('parseAnswer', () => {
     expect(parseAnswer(null)).toBeNull()
     expect(parseAnswer({ format: 'guide' })).toBeNull()
     expect(parseAnswer({ format: 'other', overview: { text: 'x', sources: [] } })).toBeNull()
+    expect(parseAnswer({ format: 'summary', overview: { text: '   ', sources: [1] } })).toBeNull()
+    expect(parseAnswer({ format: 'guide', overview: { text: '', sources: [1] } })).toBeNull()
   })
 })
 

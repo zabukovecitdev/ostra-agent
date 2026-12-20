@@ -18,6 +18,10 @@ import {
 } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
+// useLayoutEffect warns under renderToStaticMarkup. On the server, useEffect is enough
+// because the highlight class only matters after the page is interactive in the browser.
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
 export default function App() {
   const [topic, setTopic] = useState('')
   const { state, start } = useResearch()
@@ -376,7 +380,7 @@ function SourceHighlightFrame({
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     applySourceHighlightClass(el, active)

@@ -1,50 +1,147 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { t } from '@/i18n'
+import type { Answer, ResearchState, Resource } from '@/lib/research'
+
+const useResearchMock = vi.fn()
 
 vi.mock('@/lib/research', async () => {
   const actual = await vi.importActual<typeof import('./lib/research')>('./lib/research')
   return {
     ...actual,
-    useResearch: () => ({
-      state: {
-        phase: 'done',
-        topic: 'rust async',
-        steps: [],
-        resources: [
-          {
-            url: 'https://example.com/docs',
-            title: 'Docs',
-            kind: 'documentation',
-            reason: 'Official docs',
-          },
-        ],
-        answer: {
-          format: 'guide',
-          overview: { text: 'Start here.', sources: [1] },
-          steps: [{ title: 'Learn basics', explanation: 'Read the intro.', try_this: '', sources: [1] }],
-          next_topics: ['Tokio'],
-        },
-      },
-      start: vi.fn(),
-      reset: vi.fn(),
-    }),
+    useResearch: (...args: unknown[]) => useResearchMock(...args),
   }
 })
 
 import App from './App'
 
-describe('App heading structure', () => {
-  it('renders a page h1 and a Sources h2 after it', () => {
-    const html = renderToStaticMarkup(createElement(App))
+const resource: Resource = {
+  url: 'https://example.com/docs',
+  title: 'Docs',
+  kind: 'documentation',
+  reason: 'Official docs',
+}
+
+const guide: Answer = {
+  format: 'guide',
+  overview: { text: 'Start here.', sources: [1, 99] },
+  steps: [
+    {
+      title: 'Learn basics',
+      explanation: 'Read the intro.',
+      try_this: '',
+      sources: [1, 5],
+    },
+  ],
+  next_topics: ['Tokio'],
+}
+
+const summary: Answer = {
+  format: 'summary',
+  overview: { text: 'Tokio is an async runtime.', sources: [1] },
+  steps: [],
+  next_topics: ['Futures'],
+}
+
+function mockState(state: ResearchState) {
+  useResearchMock.mockReturnValue({
+    state,
+    start: vi.fn(),
+    reset: vi.fn(),
+  })
+}
+
+function renderApp() {
+  return renderToStaticMarkup(createElement(App))
+}
+
+describe('App static markup', () => {
+  beforeEach(() => {
+    useResearchMock.mockReset()
+  })
+
+  it('renders a page h1 and a Sources h2 after it for a finished guide', () => {
+    mockState({
+      phase: 'done',
+      topic: 'rust async',
+      steps: [],
+      resources: [resource],
+      answer: guide,
+    })
+    const html = renderApp()
     const h1 = html.indexOf('<h1')
     const h2 = html.indexOf('<h2')
     expect(h1).toBeGreaterThanOrEqual(0)
     expect(h2).toBeGreaterThan(h1)
-    expect(html).toMatch(/<h1[^>]*>Research<\/h1>/)
-    expect(html).toMatch(/<h2[^>]*>Sources<\/h2>/)
-    // Guide step titles stay plain text, not headings.
+    expect(html).toContain(`>${t.pageTitle}</h1>`)
+    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
     expect(html).not.toMatch(/<h3/)
     expect(html).toContain('Learn basics')
+    expect(html).toContain('Start here.')
+    // Out-of-range citations are not rendered.
+    expect(html).toContain('>[1]<')
+    expect(html).not.toContain('>[99]<')
+    expect(html).not.toContain('>[5]<')
+  })
+
+  it('renders a summary without guide steps', () => {
+    mockState({
+      phase: 'done',
+      topic: 'tokio',
+      steps: [],
+      resources: [resource],
+      answer: summary,
+    })
+    const html = renderApp()
+    expect(html).toContain('Tokio is an async runtime.')
+    expect(html).not.toContain('Learn basics')
+    expect(html).toContain('Futures')
+    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+  })
+
+  it('disables next-topic controls while a run is still open', () => {
+    mockState({
+      phase: 'running',
+      topic: 'rust async',
+      stage: 'writing',
+      done: 0,
+      total: 0,
+      steps: [],
+      resources: [resource],
+      answer: summary,
+    })
+    const html = renderApp()
+    expect(html).toMatch(/disabled[^>]*>Futures</)
+  })
+
+  it('renders links only when there is no answer', () => {
+    mockState({
+      phase: 'done',
+      topic: 'rust async',
+      steps: [],
+      resources: [resource],
+    })
+    const html = renderApp()
+    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+    expect(html).toContain('Docs')
+    expect(html).not.toContain('Start here.')
+    expect(html).not.toContain('Tokio is an async runtime.')
+  })
+
+  it('keeps links and shows an error notice after a late failure', () => {
+    mockState({
+      phase: 'error',
+      topic: 'rust async',
+      steps: [],
+      code: 'gateway_unreachable',
+      resources: [resource],
+    })
+    const html = renderApp()
+    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+    expect(html).toContain('Docs')
+    expect(html).toContain(t.somethingWentWrong)
+    expect(html).toContain(t.errors.gateway_unreachable.title)
   })
 })
