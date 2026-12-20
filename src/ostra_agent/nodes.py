@@ -276,7 +276,7 @@ def write_answer(state: State) -> dict[str, Any]:
     Skips when there are no notes (crawler off or every page failed). Drops source
     indexes that are not in the notes. When the model gives no next topics, reuses
     the related topics from earlier in the run. A bad model answer, a gateway or
-    Langfuse failure, a summary with no valid citations, or a guide with fewer
+    Langfuse failure, an overview with no valid citations, or a guide with fewer
     than three cited steps, leaves no answer and keeps the ranked links so
     remember can still run.
 
@@ -337,16 +337,18 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
 
     Returns:
         A cleaned answer, or None when the draft cannot be kept with real citations.
-        A summary must cite at least one real note index. A guide keeps three to
-        seven steps that each cite at least one real note index. Steps with no
-        valid citation are dropped before the seven-step cap. A short guide is
-        not rewritten as a summary, because the overview was written for steps
-        that are no longer shown.
+        The overview must cite at least one real note index for both guides and
+        summaries. A guide keeps three to seven steps that each cite at least one
+        real note index. Steps with no valid citation are dropped before the
+        seven-step cap. A short guide is not rewritten as a summary, because the
+        overview was written for steps that are no longer shown.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
         sources=keep_source_indexes(draft.overview.sources, allowed),
     )
+    if not overview.sources:
+        return None
     steps: list[GuideStep] = []
     if draft.format == "guide":
         for step in draft.steps:
@@ -367,8 +369,6 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
                 break
         if len(steps) < GUIDE_MIN_STEPS:
             return None
-    elif not overview.sources:
-        return None
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
     if not next_topics:
         next_topics = [topic for topic in related_topics if topic]

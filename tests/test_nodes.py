@@ -652,6 +652,33 @@ def test_write_answer_returns_no_answer_when_downgraded_guide_overview_has_no_ci
     assert result == {"answer": None}
 
 
+def test_write_answer_returns_no_answer_when_guide_overview_has_no_valid_citation(
+    fake_model,
+):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="Intro with no real citation.", sources=[99]),
+            steps=[
+                GuideStep(title="One", explanation="First.", try_this="", sources=[1]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[3]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[1]),
+            ],
+            next_topics=["next"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
+    )
+
+    assert result == {"answer": None}
+
+
 def test_write_answer_returns_no_answer_when_a_guide_has_too_few_cited_steps(fake_model):
     fake_model(
         Answer(
