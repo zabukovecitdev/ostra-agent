@@ -723,6 +723,49 @@ describe('GuideView', () => {
     expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
   })
 
+  it('does not move focus after Alt+ArrowRight then a last-step dot click on body', async () => {
+    const user = userEvent.setup()
+    render(
+      createElement(GuideView, {
+        ...guideProps,
+        steps: [
+          ...guide.steps,
+          { title: 'Step three', explanation: 'Third.', try_this: '', sources: [1] },
+        ],
+      }),
+    )
+
+    screen.getByRole('button', { name: t.nextStep }).focus()
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}')
+    expect(screen.getByText(t.stepOf(1, 3))).toBeTruthy()
+
+    // Safari-like: a later mouse click can leave focus on <body>.
+    document.body.focus()
+    await user.click(screen.getByRole('button', { name: t.goToStep(3) }))
+    expect(screen.getByText(t.stepOf(3, 3))).toBeTruthy()
+
+    // Allow layout/rAF/timeout handoff slots to run if a stale mark wrongly remains.
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: t.previousStep }))
+  })
+
+  it('does not move focus after a no-op ArrowLeft then a last-step dot click on body', async () => {
+    const user = userEvent.setup()
+    render(createElement(GuideView, guideProps))
+
+    // On step 1, Next is focused; ArrowLeft does not change the step.
+    screen.getByRole('button', { name: t.nextStep }).focus()
+    await user.keyboard('{ArrowLeft}')
+    expect(screen.getByText(t.stepOf(1, 2))).toBeTruthy()
+
+    document.body.focus()
+    await user.click(screen.getByRole('button', { name: t.goToStep(2) }))
+    expect(screen.getByText(t.stepOf(2, 2))).toBeTruthy()
+
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: t.previousStep }))
+  })
+
 })
 
 describe('guide search resets one-step view', () => {

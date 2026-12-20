@@ -566,12 +566,25 @@ function GuideStepNav({
     onGoTo(index)
   }
 
+  function goToDot(index: number) {
+    // Dot clicks are not Previous/Next activations; never hand off from a stale mark.
+    activatedNavRef.current = null
+    onGoTo(index)
+  }
+
   function markActivated(which: GuideNavButton) {
     return (event: KeyboardEvent<HTMLButtonElement>) => {
-      // Arrow keys bubble to GuideView; record which button had focus when they fire.
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        activatedNavRef.current = which
-      }
+      // Only unmodified arrows that actually change the step. Alt/Ctrl/Meta and
+      // no-op arrows (e.g. ArrowLeft on step 1) must not leave a stale mark.
+      const delta = guideArrowDelta(event.key, {
+        mode: 'one',
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+      })
+      if (delta === 0) return
+      if (clampGuideStep(current + delta, total) === current) return
+      activatedNavRef.current = which
     }
   }
 
@@ -635,7 +648,7 @@ function GuideStepNav({
               type="button"
               aria-label={t.goToStep(i + 1)}
               aria-current={active ? 'step' : undefined}
-              onClick={() => onGoTo(i)}
+              onClick={() => goToDot(i)}
               className="focus-visible:ring-brand flex size-6 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none"
             >
               <span
