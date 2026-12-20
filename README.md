@@ -48,9 +48,9 @@ so reading them in this order works:
 | `llm.py` | The chat model behind the AI gateway, `ask()`: fill a Langfuse prompt, send it, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
-| `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `PageNotes`, `Answer`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
+| `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `NotesContent`, `PageNotes`, `Answer`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
 | `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `extract_notes`, `write_answer`, `remember`, and helpers such as `dedupe()` and `to_resources()` |
-| `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
+| `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph`, `research_run()`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
@@ -88,7 +88,7 @@ for r in research("vector databases"):
 
 `ostra-agent-api` serves the agent over HTTP. Progress is streamed as
 [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events),
-so a client sees each step as it happens and gets the links at the end.
+so a client sees each step as it happens and can show the links as soon as ranking finishes.
 
 ```bash
 uv run ostra-agent-api --host 127.0.0.1 --port 8000
@@ -108,7 +108,7 @@ Events arrive in this order:
 | `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
 | `status` | `{"stage": "ranking"}` |
 | `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` — ranked links, sent as soon as ranking finishes |
-| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set and at least one page is available to read |
+| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set and at least one non-video page is available to read |
 | `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
 | `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
 | `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result` |
@@ -213,7 +213,7 @@ a missing or invalid value stops the program with one line per problem.
 | `RESEARCH_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `RESEARCH_MAX_LINKS` | `10` | Links returned |
 | `RESEARCH_MAX_SOURCES` | `5` | Top ranked pages to read through ostra-crawler after ranking |
-| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once, and how many note-extraction model calls to run at once |
+| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once, and how many note-extraction model calls to run at once (maximum 5; ostra-crawler allows 5 active crawls per client) |
 | `RESEARCH_MAX_PAGE_CHARS` | `15000` | Max Markdown characters sent to the model when extracting notes from one page |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
