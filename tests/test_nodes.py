@@ -570,7 +570,7 @@ def test_write_answer_caps_guide_steps_and_keeps_only_real_sources(fake_model):
     assert result.next_topics == ["next"]
 
 
-def test_write_answer_leaves_overview_sources_empty_when_citations_are_invalid(fake_model):
+def test_write_answer_returns_no_answer_when_a_summary_has_no_valid_citations(fake_model):
     fake_model(
         Answer(
             format="summary",
@@ -586,13 +586,9 @@ def test_write_answer_leaves_overview_sources_empty_when_citations_are_invalid(f
             "page_notes": [page_notes(1), page_notes(3)],
             "related_topics": ["async"],
         }
-    )["answer"]
+    )
 
-    assert result is not None
-    assert result.format == "summary"
-    assert result.overview.sources == []
-    assert result.steps == []
-    assert result.next_topics == ["next"]
+    assert result == {"answer": None}
 
 
 def test_write_answer_drops_steps_without_valid_citations(fake_model):

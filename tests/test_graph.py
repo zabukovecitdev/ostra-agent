@@ -38,7 +38,7 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
         if schema is Answer:
             return Answer(
                 format="summary",
-                overview=Overview(text="summary", sources=[]),
+                overview=Overview(text="summary", sources=[1]),
                 steps=[],
                 next_topics=[],
             )
