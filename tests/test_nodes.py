@@ -1,3 +1,5 @@
+import pytest
+
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
 from ostra_agent.errors import UserFacingError
@@ -25,6 +27,7 @@ from ostra_agent.nodes import (
     plan,
     rank,
     read_ranked_page,
+    short_list,
     write_answer,
 )
 from ostra_agent.search import SearchHit
@@ -265,6 +268,105 @@ def test_extract_notes_drops_a_page_when_gateway_fails(monkeypatch):
     assert result[0].summary == "kept"
 
 
+def test_extract_notes_raises_when_every_page_hits_a_gateway_error(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_ask(schema, prompt_name, **variables):
+        raise UserFacingError("Langfuse has no prompt 'extract-notes'", "langfuse_prompt_missing")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="extract-notes") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [
+                    fetched(1, "https://a.com/one", "One", markdown="# one"),
+                    fetched(2, "https://a.com/two", "Two", markdown="# two"),
+                ],
+            }
+        )
+
+    assert failure.value.code == "langfuse_prompt_missing"
+
+
+def test_extract_notes_returns_empty_when_every_page_is_skipped():
+    assert extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [
+                fetched(1, "https://a.com/bad", "Bad", markdown="", error="crawl down"),
+                fetched(2, "https://a.com/blank", "Blank", markdown="   "),
+            ],
+        }
+    ) == {"page_notes": []}
+
+
+def test_extract_notes_raises_when_the_only_page_hits_a_gateway_error(monkeypatch):
+    def fake_ask(schema, prompt_name, **variables):
+        raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="AI gateway unavailable") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [fetched(1, "https://a.com/only", "Only", markdown="# only")],
+            }
+        )
+
+    assert failure.value.code == "gateway_paused"
+
+
+def test_extract_notes_raises_user_facing_error_among_mixed_failures(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_ask(schema, prompt_name, **variables):
+        if variables["url"].endswith("/bad"):
+            raise ValueError("Invalid json output")
+        raise UserFacingError("Langfuse rejected the API keys", "langfuse_auth")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="Langfuse rejected") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [
+                    fetched(1, "https://a.com/bad", "Bad", markdown="# bad"),
+                    fetched(2, "https://a.com/auth", "Auth", markdown="# auth"),
+                ],
+            }
+        )
+
+    assert failure.value.code == "langfuse_auth"
+
+
+def test_extract_notes_raises_user_facing_error_from_lowest_source_index(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_ask(schema, prompt_name, **variables):
+        if variables["url"].endswith("/high"):
+            raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+        raise UserFacingError("Langfuse has no prompt 'extract-notes'", "langfuse_prompt_missing")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="extract-notes") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [
+                    fetched(3, "https://a.com/high", "High", markdown="# high"),
+                    fetched(1, "https://a.com/low", "Low", markdown="# low"),
+                ],
+            }
+        )
+
+    assert failure.value.code == "langfuse_prompt_missing"
+
+
 def test_extract_notes_trims_lists_longer_than_five(fake_model):
     fake_model(
         NotesContent(
@@ -286,6 +388,10 @@ def test_extract_notes_trims_lists_longer_than_five(fake_model):
     assert result[0].key_points == ["a", "b", "c", "d", "e"]
     assert result[0].steps == ["1", "2", "3", "4", "5"]
     assert result[0].pitfalls == ["p1", "p2", "p3", "p4", "p5"]
+
+
+def test_short_list_removes_blank_items():
+    assert short_list([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
 
 
 def test_notes_from_page_keeps_the_source_index(fake_model):
@@ -417,6 +523,23 @@ def test_write_answer_skips_when_the_model_answer_is_bad(monkeypatch):
     assert result == {"answer": None}
 
 
+def test_write_answer_skips_when_the_gateway_fails(monkeypatch):
+    def paused_ask(schema, prompt_name, **variables):
+        raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", paused_ask)
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1)],
+            "related_topics": ["tokio"],
+        }
+    )
+
+    assert result == {"answer": None}
+
+
 def test_write_answer_caps_guide_steps_and_keeps_only_real_sources(fake_model):
     steps = [
         GuideStep(title=f"Step {number}", explanation=f"Do {number}.", try_this="", sources=[1, 50])
@@ -445,6 +568,94 @@ def test_write_answer_caps_guide_steps_and_keeps_only_real_sources(fake_model):
     assert result.overview.sources == [1]
     assert all(step.sources == [1] for step in result.steps)
     assert result.next_topics == ["next"]
+
+
+def test_write_answer_leaves_overview_sources_empty_when_citations_are_invalid(fake_model):
+    fake_model(
+        Answer(
+            format="summary",
+            overview=Overview(text="Intro with bad citations.", sources=[99]),
+            steps=[],
+            next_topics=["next"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "what is tokio",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["async"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "summary"
+    assert result.overview.sources == []
+    assert result.steps == []
+    assert result.next_topics == ["next"]
+
+
+def test_write_answer_drops_steps_without_valid_citations(fake_model):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="Intro.", sources=[1]),
+            steps=[
+                GuideStep(title="One", explanation="First.", try_this="", sources=[1]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[88]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[]),
+                GuideStep(title="Four", explanation="Fourth.", try_this="", sources=[3]),
+                GuideStep(title="Five", explanation="Fifth.", try_this="", sources=[1, 99]),
+            ],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "guide"
+    assert result.overview.sources == [1]
+    assert [step.title for step in result.steps] == ["One", "Four", "Five"]
+    assert result.steps[0].sources == [1]
+    assert result.steps[1].sources == [3]
+    assert result.steps[2].sources == [1]
+    assert result.next_topics == ["tokio"]
+
+
+def test_write_answer_turns_guide_into_summary_when_too_few_cited_steps_remain(fake_model):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="Most steps lack real citations.", sources=[99]),
+            steps=[
+                GuideStep(title="One", explanation="First.", try_this="", sources=[1]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[88]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[]),
+            ],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "summary"
+    assert result.overview.sources == []
+    assert result.steps == []
+    assert result.next_topics == ["tokio"]
 
 
 def test_write_answer_turns_a_short_guide_into_a_summary(fake_model):

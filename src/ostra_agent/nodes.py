@@ -224,13 +224,20 @@ def extract_notes(state: State) -> dict[str, Any]:
     """Turns each successfully fetched page into short notes with one model call per page.
 
     Pages with a fetch error or empty Markdown are skipped. Calls run in parallel. A page
-    whose model call fails is dropped; the others are kept. Lists are cut to five items.
+    whose model call fails is dropped; the others are kept. When no notes are produced and
+    at least one call failed with a `UserFacingError` (gateway or Langfuse), that error is
+    raised so the user sees it. If several such errors occur, the one from the lowest source
+    index is raised. Lists are cut to five items.
 
     Args:
         state: The graph state. The step reads `topic` and `fetched_sources`.
 
     Returns:
         The update for `page_notes`: notes with their source index, ordered by that index.
+
+    Raises:
+        UserFacingError: When no notes are produced and at least one page failed with a
+            gateway or Langfuse error.
     """
     sources = [
         source for source in state.get("fetched_sources", []) if not source.error and source.markdown.strip()
@@ -240,17 +247,25 @@ def extract_notes(state: State) -> dict[str, Any]:
 
     topic = state["topic"]
     notes: list[PageNotes] = []
+    shared_errors: list[tuple[int, UserFacingError]] = []
     with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
         futures = {pool.submit(notes_from_page, topic, source): source for source in sources}
         for future in as_completed(futures):
             try:
                 page_notes = future.result()
+            except UserFacingError as error:
+                source = futures[future]
+                log.warning("could not extract notes for %s: %s", source.url, error)
+                shared_errors.append((source.index, error))
+                continue
             except Exception as error:
                 source = futures[future]
                 log.warning("could not extract notes for %s: %s", source.url, error)
                 continue
             if page_notes is not None:
                 notes.append(page_notes)
+    if not notes and shared_errors:
+        raise min(shared_errors, key=lambda item: item[0])[1]
     notes.sort(key=lambda item: item.index)
     return {"page_notes": notes}
 
@@ -260,8 +275,9 @@ def write_answer(state: State) -> dict[str, Any]:
 
     Skips when there are no notes (crawler off or every page failed). Drops source
     indexes that are not in the notes. When the model gives no next topics, reuses
-    the related topics from earlier in the run. A bad model answer leaves no answer
-    and keeps the ranked links.
+    the related topics from earlier in the run. A bad model answer, or a gateway or
+    Langfuse failure in this step, leaves no answer and keeps the ranked links so
+    remember can still run.
 
     Args:
         state: The graph state. The step reads `topic`, `page_notes` and `related_topics`.
@@ -281,7 +297,7 @@ def write_answer(state: State) -> dict[str, Any]:
             topic=state["topic"],
             notes=format_notes(notes),
         )
-    except BAD_ANSWER_ERRORS as error:
+    except (*BAD_ANSWER_ERRORS, UserFacingError) as error:
         log.warning("could not write answer for %r: %s", state["topic"], error)
         return {"answer": None}
 
@@ -319,8 +335,10 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
         related_topics: Fallback topics when the model gives none.
 
     Returns:
-        A cleaned answer. A summary has no steps. A guide keeps three to seven steps;
-        fewer than three usable steps become a summary.
+        A cleaned answer. A summary has no steps. A guide keeps three to seven steps
+        that each cite at least one real note index. Steps with no valid citation are
+        dropped. Fewer than three usable steps become a summary. An overview with no
+        valid citation keeps an empty source list.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
@@ -331,14 +349,15 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
         for step in draft.steps[:GUIDE_MAX_STEPS]:
             title = step.title.strip()
             explanation = step.explanation.strip()
-            if not title or not explanation:
+            sources = keep_source_indexes(step.sources, allowed)
+            if not title or not explanation or not sources:
                 continue
             steps.append(
                 GuideStep(
                     title=title,
                     explanation=explanation,
                     try_this=step.try_this.strip(),
-                    sources=keep_source_indexes(step.sources, allowed),
+                    sources=sources,
                 )
             )
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
@@ -364,7 +383,7 @@ def keep_source_indexes(indexes: list[int], allowed: set[int]) -> list[int]:
         allowed: Indexes that exist in the page notes.
 
     Returns:
-        The valid indexes only.
+        The valid indexes only. Empty when none of the cited indexes are real.
     """
     kept: list[int] = []
     seen: set[int] = set()
@@ -383,8 +402,12 @@ def notes_from_page(topic: str, source: FetchedSource) -> PageNotes | None:
         source: A successfully fetched page.
 
     Returns:
-        Notes with the source index, or None when the model answer cannot be used,
-        including when the gateway or Langfuse fails for this page alone.
+        Notes with the source index, or None when the model answer cannot be parsed.
+
+    Raises:
+        UserFacingError: When Langfuse or the gateway fails for this call. The extract step
+            drops the page when other pages succeed, and re-raises when no notes remain and
+            at least one such error occurred.
     """
     markdown = source.markdown[: settings.max_page_chars]
     try:
@@ -396,7 +419,7 @@ def notes_from_page(topic: str, source: FetchedSource) -> PageNotes | None:
             url=source.url,
             markdown=markdown,
         )
-    except (*BAD_ANSWER_ERRORS, UserFacingError) as error:
+    except BAD_ANSWER_ERRORS as error:
         log.warning("could not extract notes for %s: %s", source.url, error)
         return None
     return PageNotes(
