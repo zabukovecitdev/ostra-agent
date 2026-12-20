@@ -335,27 +335,29 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
         related_topics: Fallback topics when the model gives none.
 
     Returns:
-        A cleaned answer. A summary has no steps. A guide keeps three to seven steps;
-        fewer than three usable steps become a summary. Each kept overview and step
-        cites at least one real note index when notes exist.
+        A cleaned answer. A summary has no steps. A guide keeps three to seven steps
+        that each cite at least one real note index. Steps with no valid citation are
+        dropped. Fewer than three usable steps become a summary. An overview with no
+        valid citation keeps an empty source list.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
-        sources=cite_sources(draft.overview.sources, allowed),
+        sources=keep_source_indexes(draft.overview.sources, allowed),
     )
     steps: list[GuideStep] = []
     if draft.format == "guide":
         for step in draft.steps[:GUIDE_MAX_STEPS]:
             title = step.title.strip()
             explanation = step.explanation.strip()
-            if not title or not explanation:
+            sources = keep_source_indexes(step.sources, allowed)
+            if not title or not explanation or not sources:
                 continue
             steps.append(
                 GuideStep(
                     title=title,
                     explanation=explanation,
                     try_this=step.try_this.strip(),
-                    sources=cite_sources(step.sources, allowed),
+                    sources=sources,
                 )
             )
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
@@ -373,24 +375,6 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
     )
 
 
-def cite_sources(indexes: list[int], allowed: set[int]) -> list[int]:
-    """Keeps real source indexes, or one real fallback when every cited index is invalid.
-
-    Args:
-        indexes: Indexes the model cited.
-        allowed: Indexes that exist in the page notes.
-
-    Returns:
-        Valid indexes in order, without repeats. When none of the cited indexes are
-        valid and notes exist, the lowest allowed index is used so the text still
-        points at a real fetched source.
-    """
-    kept = keep_source_indexes(indexes, allowed)
-    if kept or not allowed:
-        return kept
-    return [min(allowed)]
-
-
 def keep_source_indexes(indexes: list[int], allowed: set[int]) -> list[int]:
     """Keeps source indexes that exist in the notes, in order, without repeats.
 
@@ -399,7 +383,7 @@ def keep_source_indexes(indexes: list[int], allowed: set[int]) -> list[int]:
         allowed: Indexes that exist in the page notes.
 
     Returns:
-        The valid indexes only.
+        The valid indexes only. Empty when none of the cited indexes are real.
     """
     kept: list[int] = []
     seen: set[int] = set()

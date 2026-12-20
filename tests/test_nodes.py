@@ -570,15 +570,42 @@ def test_write_answer_caps_guide_steps_and_keeps_only_real_sources(fake_model):
     assert result.next_topics == ["next"]
 
 
-def test_write_answer_falls_back_to_a_real_source_when_citations_are_invalid(fake_model):
+def test_write_answer_leaves_overview_sources_empty_when_citations_are_invalid(fake_model):
+    fake_model(
+        Answer(
+            format="summary",
+            overview=Overview(text="Intro with bad citations.", sources=[99]),
+            steps=[],
+            next_topics=["next"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "what is tokio",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["async"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "summary"
+    assert result.overview.sources == []
+    assert result.steps == []
+    assert result.next_topics == ["next"]
+
+
+def test_write_answer_drops_steps_without_valid_citations(fake_model):
     fake_model(
         Answer(
             format="guide",
-            overview=Overview(text="Intro with bad citations.", sources=[99]),
+            overview=Overview(text="Intro.", sources=[1]),
             steps=[
-                GuideStep(title="One", explanation="First.", try_this="", sources=[88]),
-                GuideStep(title="Two", explanation="Second.", try_this="", sources=[]),
-                GuideStep(title="Three", explanation="Third.", try_this="", sources=[1]),
+                GuideStep(title="One", explanation="First.", try_this="", sources=[1]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[88]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[]),
+                GuideStep(title="Four", explanation="Fourth.", try_this="", sources=[3]),
+                GuideStep(title="Five", explanation="Fifth.", try_this="", sources=[1, 99]),
             ],
             next_topics=[],
         )
@@ -595,9 +622,40 @@ def test_write_answer_falls_back_to_a_real_source_when_citations_are_invalid(fak
     assert result is not None
     assert result.format == "guide"
     assert result.overview.sources == [1]
+    assert [step.title for step in result.steps] == ["One", "Four", "Five"]
     assert result.steps[0].sources == [1]
-    assert result.steps[1].sources == [1]
+    assert result.steps[1].sources == [3]
     assert result.steps[2].sources == [1]
+    assert result.next_topics == ["tokio"]
+
+
+def test_write_answer_turns_guide_into_summary_when_too_few_cited_steps_remain(fake_model):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="Most steps lack real citations.", sources=[99]),
+            steps=[
+                GuideStep(title="One", explanation="First.", try_this="", sources=[1]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[88]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[]),
+            ],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "summary"
+    assert result.overview.sources == []
+    assert result.steps == []
+    assert result.next_topics == ["tokio"]
 
 
 def test_write_answer_turns_a_short_guide_into_a_summary(fake_model):
