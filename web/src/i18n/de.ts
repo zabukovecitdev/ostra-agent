@@ -31,6 +31,10 @@ export const de: Messages = {
   relatedTopicsLabel: 'Verwandte Themen',
   nextTopicsLabel: 'Nächste Themen',
   sourcesLabel: 'Quellen',
+  sourcesHeading: (n) => `Quellen · ${n}`,
+  showAllSources: (n) =>
+    plural('de', n, { one: 'Alle {n} Quelle anzeigen', other: 'Alle {n} Quellen anzeigen' }),
+  showFewerSources: 'Weniger Quellen anzeigen',
   tryThisLabel: 'Probiere das',
   completedSteps: (n) =>
     plural('de', n, { one: '{n} Rechercheschritt', other: '{n} Rechercheschritte' }),

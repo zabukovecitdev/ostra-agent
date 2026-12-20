@@ -58,6 +58,12 @@ export type Messages = {
   relatedTopicsLabel: string
   nextTopicsLabel: string
   sourcesLabel: string
+  /** Section heading with the source count, e.g. "Sources · 10". */
+  sourcesHeading: (n: number) => string
+  /** Expand the compact source list past the first few rows. */
+  showAllSources: (n: number) => string
+  /** Collapse the source list back to the first few rows. */
+  showFewerSources: string
   tryThisLabel: string
   /** Compact line after a run finishes: how many progress steps are hidden. */
   completedSteps: (n: number) => string

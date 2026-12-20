@@ -17,41 +17,69 @@ const noAnswer = process.env.MOCK_NO_ANSWER === '1'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const resources = [
-  { url: 'https://doc.rust-lang.org/book/ch17-00-async-await.html', title: 'Async and Await - The Rust Programming Language', kind: 'documentation', reason: 'The official book chapter that introduces futures, async functions and await.' },
+  { url: 'https://doc.rust-lang.org/book/ch17-00-async-await.html', title: 'Fundamentals of Asynchronous Programming in Rust', kind: 'documentation', reason: 'The official book chapter that introduces futures, async functions and await.' },
   { url: 'https://tokio.rs/tokio/tutorial', title: 'Tokio Tutorial', kind: 'tutorial', reason: 'Builds a small Redis clone step by step with the most used async runtime.' },
+  {
+    url: 'https://microsoft.github.io/windows-dev-docs/tokio-overview',
+    title: 'Using Tokio for async I/O — overview and 非同期ランタイム patterns for networked services',
+    kind: 'tutorial',
+    reason: 'A long mixed-language title used to check two-line clamping in the compact source list.',
+  },
   { url: 'https://rust-lang.github.io/async-book/', title: 'Asynchronous Programming in Rust', kind: 'documentation', reason: 'Explains how futures, executors and pinning work under the hood.' },
+  { url: 'https://docs.rs/tokio/latest/tokio/', title: 'tokio - Rust', kind: 'reference', reason: 'API reference for the Tokio crate.' },
   { url: 'https://without.boats/blog/why-async-rust/', title: 'Why async Rust?', kind: 'article', reason: 'A design history of async Rust from one of its authors.' },
   { url: 'https://fasterthanli.me/articles/understanding-rust-futures-by-going-way-too-deep', title: 'Understanding Rust futures by going way too deep', kind: 'article', reason: 'A long, hands-on walk through polling, wakers and executors.' },
+  { url: 'https://tokio.rs/', title: 'Tokio homepage', kind: 'reference', reason: 'Project home for the async runtime.' },
+  { url: 'https://doc.rust-lang.org/std/future/trait.Future.html', title: 'Future in std::future - Rust', kind: 'documentation', reason: 'Standard library Future trait docs.' },
+  { url: 'https://blog.rust-lang.org/2024/async/', title: 'Async Rust updates', kind: 'article', reason: 'Language team notes on async Rust.' },
 ]
 
 function guideAnswer() {
   return {
     format: 'guide',
     overview: {
-      text: 'Rust async lets you write concurrent code without blocking threads. Start with async functions and await, then learn how the runtime drives futures.',
-      sources: [1, 3],
+      text: 'Rust\'s asynchronous programming model allows you to write concurrent code that is both efficient and safe. Unlike traditional threading, async Rust uses a cooperative multitasking approach where tasks yield control at await points.',
+      sources: [1],
     },
     steps: [
       {
-        title: 'Learn async and await',
-        explanation: 'Mark functions with async and use await to wait for futures. The compiler turns them into a state machine.',
-        try_this: 'Write a small async fn that awaits two sleeps in order.',
+        title: 'Understand Parallelism vs Concurrency',
+        explanation: 'Concurrency is about dealing with multiple things at once; parallelism is about doing multiple things at once. Async Rust shines at concurrency for I/O-bound work.',
+        try_this: 'List two I/O-bound tasks in an app you know and say whether they need threads or async tasks.',
         sources: [1],
+      },
+      {
+        title: 'Define Asynchronous Functions',
+        explanation: 'An async fn returns a Future. The body does not run until that future is polled by a runtime. Use .await to wait for other futures inside the function.',
+        try_this: 'Write an async fn that performs a simple delay or mock network request to see it return a Future.',
+        sources: [2],
       },
       {
         title: 'Run futures on Tokio',
         explanation: 'A runtime polls futures and wakes them when I/O is ready. Tokio is the most common choice for networking.',
         try_this: 'Follow the Tokio hello-world example and add a second task.',
-        sources: [2],
+        sources: [2, 5],
       },
       {
         title: 'Understand polling and pinning',
         explanation: 'Futures are polled until they return Ready. Pinning keeps self-referential futures safe while they run.',
-        try_this: '',
-        sources: [3],
+        try_this: 'Read the Future trait docs and note the difference between Poll::Ready and Poll::Pending.',
+        sources: [4, 9],
+      },
+      {
+        title: 'Spawn and join tasks',
+        explanation: 'Use tokio::spawn to run work in the background and join handles when you need the result.',
+        try_this: 'Spawn two tasks that sleep for different times and print which finishes first.',
+        sources: [5, 8],
+      },
+      {
+        title: 'Avoid Blocking Calls',
+        explanation: 'Do not call blocking operations like std::thread::sleep or heavy println! loops on the async runtime thread. Prefer async APIs or spawn_blocking.',
+        try_this: 'Review a small async function and replace any synchronous blocking calls you find.',
+        sources: [2],
       },
     ],
-    next_topics: ['Tokio select and join', 'Pin and Unpin in Rust', 'Async Rust error handling'],
+    next_topics: ['Async runtimes like Tokio or async-std', 'Task spawning and joining patterns', 'Error handling in async Rust'],
   }
 }
 
@@ -59,11 +87,11 @@ function summaryAnswer() {
   return {
     format: 'summary',
     overview: {
-      text: 'Tokio is the main async runtime for Rust. It runs futures on a thread pool and provides timers, networking and task spawning. Most async Rust apps use it as the executor.',
-      sources: [2, 1],
+      text: 'Tokio is an asynchronous runtime for the Rust programming language. It provides the building blocks needed for writing network applications without blocking threads. The runtime schedules tasks on a work-stealing thread pool and offers timers, TCP/UDP networking, and task spawning so most async Rust apps can use it as their executor.',
+      sources: [1, 2, 3],
     },
     steps: [],
-    next_topics: ['Tokio tutorial walkthrough', 'Futures and the Poll trait'],
+    next_topics: ['Tokio runtime configuration', 'Async synchronization primitives in Tokio', 'Using tokio::spawn and task management'],
   }
 }
 

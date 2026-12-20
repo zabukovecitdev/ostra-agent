@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUpRight, Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 
@@ -17,6 +17,9 @@ import {
   type Step,
 } from '@/lib/research'
 import { cn } from '@/lib/utils'
+
+/** How many sources show before the "show all" control. */
+export const SOURCE_PREVIEW_COUNT = 5
 
 // useLayoutEffect warns under renderToStaticMarkup. On the server, useEffect is enough
 // because the highlight class only matters after the page is interactive in the browser.
@@ -104,6 +107,7 @@ export default function App() {
           </div>
         </form>
 
+        {/* Remount per topic so source expand / highlight state does not carry over. */}
         {!idle && <Progress key={state.topic} state={state} onSearchTopic={searchTopic} />}
       </div>
       <Toaster
@@ -126,6 +130,7 @@ function Progress({
   const answer = 'answer' in state ? state.answer : undefined
   const running = state.phase === 'running'
   const [highlight, setHighlight] = useState<SourceHighlight | null>(null)
+  const [sourcesExpanded, setSourcesExpanded] = useState(false)
 
   useEffect(() => {
     if (highlight === null) return
@@ -133,10 +138,16 @@ function Progress({
     return () => window.clearTimeout(timer)
   }, [highlight])
 
-  function goToSource(index: number) {
-    const el = document.getElementById(`source-${index}`)
+  // Scroll after expand so a hidden source is in the DOM before we jump to it.
+  useIsomorphicLayoutEffect(() => {
+    if (highlight === null) return
+    const el = document.getElementById(`source-${highlight.index}`)
     if (!el) return
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [highlight, sourcesExpanded])
+
+  function goToSource(index: number) {
+    if (index > SOURCE_PREVIEW_COUNT) setSourcesExpanded(true)
     // A new key restarts the highlight timer and CSS animation for a repeated click.
     setHighlight((prev) => nextSourceHighlight(prev, index))
   }
@@ -173,7 +184,12 @@ function Progress({
       )}
 
       {resources && resources.length > 0 && (
-        <Results resources={resources} highlight={highlight} />
+        <Results
+          resources={resources}
+          highlight={highlight}
+          expanded={sourcesExpanded}
+          onExpandedChange={setSourcesExpanded}
+        />
       )}
 
       {state.phase === 'error' && (
@@ -308,10 +324,10 @@ function AnswerView({
 }) {
   return (
     <article className="fade-up mt-10 w-full space-y-6">
-      <div className="space-y-2">
-        <p className="text-foreground text-base leading-relaxed text-pretty">{answer.overview.text}</p>
+      <p className="text-foreground text-base leading-relaxed text-pretty">
+        {answer.overview.text}
         <Citations sources={answer.overview.sources} sourceCount={sourceCount} onCite={onCite} />
-      </div>
+      </p>
 
       {answer.format === 'guide' && answer.steps.length > 0 && (
         <ol className="space-y-5">
@@ -321,14 +337,19 @@ function AnswerView({
                 <span className="text-muted-foreground mr-2 tabular-nums">{i + 1}.</span>
                 {step.title}
               </p>
-              <p className="text-muted-foreground text-sm leading-relaxed text-pretty">{step.explanation}</p>
+              <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
+                {step.explanation}
+                {!step.try_this && (
+                  <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} />
+                )}
+              </p>
               {step.try_this && (
                 <p className="text-muted-foreground text-sm">
                   <span className="text-foreground/80 font-medium">{t.tryThisLabel}: </span>
                   {step.try_this}
+                  <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} />
                 </p>
               )}
-              <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} />
             </li>
           ))}
         </ol>
@@ -346,7 +367,8 @@ function AnswerView({
   )
 }
 
-function Citations({
+/** Inline indigo citation pills. Numbers only; the accessible name keeps "Go to source N". */
+export function Citations({
   sources,
   sourceCount,
   onCite,
@@ -358,19 +380,19 @@ function Citations({
   const visible = sources.filter((index) => index >= 1 && index <= sourceCount)
   if (!visible.length) return null
   return (
-    <p className="flex flex-wrap gap-1.5">
+    <span className="ml-1.5 inline-flex flex-wrap items-baseline gap-1 align-baseline">
       {visible.map((index) => (
         <button
           key={index}
           type="button"
           onClick={() => onCite(index)}
-          className="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="bg-brand-soft text-brand-soft-foreground hover:bg-brand hover:text-brand-foreground focus-visible:ring-brand inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums transition-colors focus-visible:ring-2 focus-visible:outline-none"
           aria-label={t.citationLabel(index)}
         >
-          [{index}]
+          {index}
         </button>
       ))}
-    </p>
+    </span>
   )
 }
 
@@ -431,27 +453,40 @@ function SourceHighlightFrame({
     applySourceHighlightClass(el, active)
   }, [active, flashKey])
 
-  return (
-    <div ref={ref} className="rounded-xl">
-      {children}
-    </div>
-  )
+  return <div ref={ref}>{children}</div>
 }
 
-function Results({
+/**
+ * Compact source list: number badge, title (max 2 lines), domain · type.
+ * Descriptions are omitted so each row stays short. The first
+ * SOURCE_PREVIEW_COUNT rows show by default; the rest open on demand.
+ */
+export function Results({
   resources,
   highlight,
+  expanded,
+  onExpandedChange,
 }: {
   resources: Resource[]
   highlight: SourceHighlight | null
+  expanded: boolean
+  onExpandedChange: (expanded: boolean) => void
 }) {
+  const canCollapse = resources.length > SOURCE_PREVIEW_COUNT
+  const visible = expanded || !canCollapse ? resources : resources.slice(0, SOURCE_PREVIEW_COUNT)
+
   return (
     <div className="mt-10 w-full">
-      <h2 className="text-muted-foreground mb-3 text-xs font-medium tracking-wide uppercase">{t.sourcesLabel}</h2>
-      <ol className="w-full space-y-1">
-        {resources.map((r, i) => {
+      <h2 className="text-muted-foreground mb-3 text-xs font-medium tracking-wide uppercase">
+        {t.sourcesHeading(resources.length)}
+      </h2>
+      <ol className="border-border bg-card divide-border w-full divide-y overflow-hidden rounded-xl border">
+        {visible.map((r, i) => {
+          // Visible rows always start at source 1, so the list index matches the citation number.
           const index = i + 1
           const active = highlight?.index === index
+          const title = r.title || r.url
+          const kind = r.kind && r.kind !== 'other' ? kindLabel(t.kinds, r.kind) : null
           return (
             <li
               key={r.url}
@@ -465,32 +500,28 @@ function Results({
                   href={r.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group hover:bg-card -mx-4 flex gap-3 rounded-xl px-4 py-3 transition-colors hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-16px_rgb(0_0_0/0.15)]"
+                  className="hover:bg-brand-highlight/60 focus-visible:ring-brand flex gap-3 px-3.5 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
                 >
-                  <span className="text-muted-foreground mt-0.5 w-5 shrink-0 text-sm tabular-nums" aria-hidden>
-                    {index}.
+                  <span
+                    className="bg-brand-soft text-brand-soft-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums"
+                    aria-hidden
+                  >
+                    {index}
                   </span>
-                  <span className="flex min-w-0 flex-col gap-1">
-                    <span className="flex items-start gap-2 font-medium">
-                      <span className="group-hover:underline group-hover:decoration-foreground/30 underline-offset-4">
-                        {r.title || r.url}
-                      </span>
-                      <ArrowUpRight
-                        aria-hidden
-                        className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                      />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-foreground line-clamp-2 text-sm leading-snug font-semibold" title={title}>
+                      {title}
                       <span className="sr-only">{t.opensInNewTab}</span>
                     </span>
-                    <span className="text-muted-foreground flex items-center gap-2 text-xs">
-                      <span className="truncate">{hostname(r.url)}</span>
-                      {r.kind && r.kind !== 'other' && (
+                    <span className="text-muted-foreground truncate text-xs">
+                      {hostname(r.url)}
+                      {kind && (
                         <>
-                          <span aria-hidden>·</span>
-                          <span className="shrink-0">{kindLabel(t.kinds, r.kind)}</span>
+                          <span aria-hidden> · </span>
+                          {kind}
                         </>
                       )}
                     </span>
-                    {r.reason && <span className="text-muted-foreground line-clamp-2 text-sm">{r.reason}</span>}
                   </span>
                 </a>
               </SourceHighlightFrame>
@@ -498,6 +529,18 @@ function Results({
           )
         })}
       </ol>
+      {canCollapse && (
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            className="text-brand hover:text-brand/80 focus-visible:ring-brand rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            aria-expanded={expanded}
+            onClick={() => onExpandedChange(!expanded)}
+          >
+            {expanded ? t.showFewerSources : t.showAllSources(resources.length)}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

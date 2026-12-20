@@ -15,13 +15,25 @@ vi.mock('@/lib/research', async () => {
   }
 })
 
-import App, { Steps } from './App'
+import App, { Results, SOURCE_PREVIEW_COUNT, Steps } from './App'
 
 const resource: Resource = {
   url: 'https://example.com/docs',
   title: 'Docs',
   kind: 'documentation',
   reason: 'Official docs',
+}
+
+function manyResources(count: number): Resource[] {
+  return Array.from({ length: count }, (_, i) => ({
+    url: `https://example.com/page-${i + 1}`,
+    title:
+      i === 2
+        ? 'Long title with 非同期ランタイム detail that should clamp to two lines in the compact list'
+        : `Source ${i + 1}`,
+    kind: 'documentation' as const,
+    reason: `Reason for source ${i + 1} should stay out of the compact row`,
+  }))
 }
 
 const finishedSteps = [
@@ -98,14 +110,16 @@ describe('App static markup', () => {
     expect(h1).toBeGreaterThanOrEqual(0)
     expect(h2).toBeGreaterThan(h1)
     expect(html).toContain(`>${t.pageTitle}</h1>`)
-    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+    expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
     expect(html).not.toMatch(/<h3/)
     expect(html).toContain('Learn basics')
     expect(html).toContain('Start here.')
-    // Out-of-range citations are not rendered.
-    expect(html).toContain('>[1]<')
-    expect(html).not.toContain('>[99]<')
-    expect(html).not.toContain('>[5]<')
+    // Inline citation pills show the number only; out-of-range indexes stay hidden.
+    expect(html).toContain(`aria-label="${t.citationLabel(1)}"`)
+    expect(html).toMatch(/>1</)
+    expect(html).not.toContain('[1]')
+    expect(html).not.toContain(`aria-label="${t.citationLabel(99)}"`)
+    expect(html).not.toContain(`aria-label="${t.citationLabel(5)}"`)
   })
 
   it('renders a summary without guide steps', () => {
@@ -120,7 +134,7 @@ describe('App static markup', () => {
     expect(html).toContain('Tokio is an async runtime.')
     expect(html).not.toContain('Learn basics')
     expect(html).toContain('Futures')
-    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+    expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
   })
 
   it('keeps related-topic text non-clickable and disables next-topic pills while a run is open', () => {
@@ -157,7 +171,7 @@ describe('App static markup', () => {
       resources: [resource],
     })
     const html = renderApp()
-    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+    expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
     expect(html).toContain('Docs')
     expect(html).not.toContain('Start here.')
     expect(html).not.toContain('Tokio is an async runtime.')
@@ -172,7 +186,7 @@ describe('App static markup', () => {
       resources: [resource],
     })
     const html = renderApp()
-    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+    expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
     expect(html).toContain('Docs')
     expect(html).toContain(t.somethingWentWrong)
     expect(html).toContain(t.errors.gateway_unreachable.title)
@@ -239,7 +253,7 @@ describe('App static markup', () => {
     expect(html).toContain(`aria-expanded="false"`)
     expect(html).toContain(t.completedSteps(finishedSteps.length))
     expect(html).toMatch(/<ol[^>]*\bhidden\b/)
-    expect(html).toContain(`>${t.sourcesLabel}</h2>`)
+    expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
     expect(html).toContain('Docs')
   })
 
@@ -257,6 +271,28 @@ describe('App static markup', () => {
     expect(html).toContain(t.somethingWentWrong)
     expect(html).toContain(t.errors.gateway_unreachable.title)
     expect(html).toContain('Docs')
+  })
+
+  it('shows a compact source list with badges and hides long descriptions', () => {
+    const resources = manyResources(SOURCE_PREVIEW_COUNT + 2)
+    mockState({
+      phase: 'done',
+      topic: 'what is tokio',
+      steps: [],
+      resources,
+      answer: summary,
+    })
+    const html = renderApp()
+    expect(html).toContain(`>${t.sourcesHeading(resources.length)}</h2>`)
+    expect(html).toContain(t.showAllSources(resources.length))
+    expect(html).toContain('Source 1')
+    expect(html).toContain(`source-${SOURCE_PREVIEW_COUNT}`)
+    expect(html).not.toContain(`source-${SOURCE_PREVIEW_COUNT + 1}`)
+    expect(html).not.toContain('Reason for source')
+    expect(html).toContain('title="Long title with 非同期ランタイム')
+    expect(html).toContain('line-clamp-2')
+    expect(html).toContain('example.com')
+    expect(html).toContain(t.kinds.documentation)
   })
 })
 
@@ -280,5 +316,35 @@ describe('Steps disclosure', () => {
     expect(expanded).toContain('Found 3 related topics')
     expect(expanded).toContain('Searched “learn rust async”')
     expect(expanded).toContain('Read tokio.rs')
+  })
+})
+
+describe('Results disclosure', () => {
+  it('expands and collapses the source list past the preview count', () => {
+    const resources = manyResources(8)
+    const collapsed = renderToStaticMarkup(
+      createElement(Results, {
+        resources,
+        highlight: null,
+        expanded: false,
+        onExpandedChange: () => {},
+      }),
+    )
+    expect(collapsed).toContain(t.showAllSources(8))
+    expect(collapsed).toContain('id="source-5"')
+    expect(collapsed).not.toContain('id="source-6"')
+    expect(collapsed).toContain('aria-expanded="false"')
+
+    const expanded = renderToStaticMarkup(
+      createElement(Results, {
+        resources,
+        highlight: null,
+        expanded: true,
+        onExpandedChange: () => {},
+      }),
+    )
+    expect(expanded).toContain(t.showFewerSources)
+    expect(expanded).toContain('id="source-8"')
+    expect(expanded).toContain('aria-expanded="true"')
   })
 })

@@ -32,6 +32,10 @@ export const es: Messages = {
   relatedTopicsLabel: 'Temas relacionados',
   nextTopicsLabel: 'Temas siguientes',
   sourcesLabel: 'Fuentes',
+  sourcesHeading: (n) => `Fuentes · ${n}`,
+  showAllSources: (n) =>
+    plural('es', n, { one: 'Mostrar {n} fuente', other: 'Mostrar las {n} fuentes' }),
+  showFewerSources: 'Mostrar menos fuentes',
   tryThisLabel: 'Prueba esto',
   completedSteps: (n) =>
     plural('es', n, { one: '{n} paso de investigación', other: '{n} pasos de investigación' }),

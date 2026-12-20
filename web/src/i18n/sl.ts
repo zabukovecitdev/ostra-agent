@@ -49,6 +49,15 @@ export const sl: Messages = {
   relatedTopicsLabel: 'Sorodne teme',
   nextTopicsLabel: 'Naslednje teme',
   sourcesLabel: 'Viri',
+  sourcesHeading: (n) => `Viri · ${n}`,
+  showAllSources: (n) =>
+    plural('sl', n, {
+      one: 'Prikaži {n} vir',
+      two: 'Prikaži oba vira',
+      few: 'Prikaži vse {n} vire',
+      other: 'Prikaži vseh {n} virov',
+    }),
+  showFewerSources: 'Prikaži manj virov',
   tryThisLabel: 'Poskusi to',
   completedSteps: (n) =>
     plural('sl', n, {

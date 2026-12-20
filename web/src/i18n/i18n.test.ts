@@ -75,6 +75,9 @@ describe('catalogs', () => {
       expect(messages.expandSteps, locale).toBeTruthy()
       expect(messages.collapseSteps, locale).toBeTruthy()
       expect(messages.completedSteps(3), locale).toContain('3')
+      expect(messages.sourcesHeading(10), locale).toContain('10')
+      expect(messages.showAllSources(10), locale).toContain('10')
+      expect(messages.showFewerSources, locale).toBeTruthy()
       for (const code of errorCodes) {
         expect(messages.errors[code].title, `${locale} ${code}`).toBeTruthy()
         expect(messages.errors[code].description, `${locale} ${code}`).toBeTruthy()
@@ -87,6 +90,13 @@ describe('catalogs', () => {
     expect(sl.completedSteps(2)).toBe('2 koraka iskanja')
     expect(sl.completedSteps(3)).toBe('3 koraki iskanja')
     expect(sl.completedSteps(5)).toBe('5 korakov iskanja')
+  })
+
+  it('uses Slovenian plurals for show-all sources', () => {
+    expect(sl.showAllSources(1)).toBe('Prikaži 1 vir')
+    expect(sl.showAllSources(2)).toBe('Prikaži oba vira')
+    expect(sl.showAllSources(3)).toBe('Prikaži vse 3 vire')
+    expect(sl.showAllSources(10)).toBe('Prikaži vseh 10 virov')
   })
 
   it('maps unknown error codes and link kinds to a safe fallback', () => {
