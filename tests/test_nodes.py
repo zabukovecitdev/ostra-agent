@@ -1,5 +1,6 @@
 import contextvars
 import threading
+from typing import Any
 
 import pytest
 
@@ -124,7 +125,7 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
     monkeypatch.setattr(settings, "max_sources", 3)
     monkeypatch.setattr(settings, "max_parallel_fetches", 2)
     calls: list[str] = []
-    streamed: list[dict] = []
+    streamed: list[dict[str, Any]] = []
 
     def fake_fetch_page(url):
         calls.append(url)
