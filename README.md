@@ -42,15 +42,15 @@ so reading them in this order works:
 | `llm.py` | The chat model behind the AI gateway, `ask()`: fill a Langfuse prompt, send it, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
-| `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `remember`, and the rank helpers `dedupe()` and `to_resources()` |
+| `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `NotesContent`, `PageNotes`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
+| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `extract_notes`, `remember`, and the rank helpers `dedupe()` and `to_resources()` |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
 One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
 runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, then `fetch_sources`
-(when ostra-crawler is configured), then `remember`, and returns a list of `Resource`.
+(when ostra-crawler is configured), then `extract_notes`, then `remember`, and returns a list of `Resource`.
 
 ## Setup
 
