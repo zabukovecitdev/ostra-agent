@@ -389,7 +389,7 @@ function SummaryCard({
   onCite: (index: number) => void
 }) {
   return (
-    <div className="border-border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] rounded-xl border border-t-[3px] border-t-[var(--brand)] px-5 py-5">
+    <div className="border-border bg-card border-t-brand shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] rounded-xl border border-t-[3px] px-5 py-5">
       <p className="text-foreground text-base leading-relaxed text-pretty">
         {text}
         <Citations sources={sources} sourceCount={sourceCount} onCite={onCite} />
@@ -413,33 +413,32 @@ export function GuideStepCard({
   const stepSources = step.sources.filter((n) => n >= 1 && n <= sourceCount)
 
   return (
-    <div className="border-border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] rounded-xl border border-t-[3px] border-t-[var(--brand)] px-5 py-5">
-      <div className="flex items-start gap-3">
+    <div className="border-border bg-card border-t-brand shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] space-y-3 rounded-xl border border-t-[3px] px-5 py-5">
+      {/* Badge + title share one header row; body content spans the full card width. */}
+      <div className="flex items-center gap-3">
         <span
-          className="bg-brand text-brand-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
+          className="bg-brand text-brand-foreground flex size-10 shrink-0 items-center justify-center rounded-[12px] text-sm font-semibold tabular-nums"
           aria-hidden
         >
           {index}
         </span>
-        <div className="min-w-0 flex-1 space-y-3">
-          <h3 className="text-foreground text-lg leading-snug font-semibold">{step.title}</h3>
-          <p className="text-foreground/85 text-sm leading-relaxed text-pretty">{step.explanation}</p>
-          {step.try_this && (
-            <div className="bg-practice border-practice-border border-l-practice-accent rounded-lg border border-l-[3px] px-3.5 py-3">
-              <p className="text-practice-foreground mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
-                {t.tryThisLabel}
-              </p>
-              <p className="text-foreground/80 text-sm leading-relaxed text-pretty">{step.try_this}</p>
-            </div>
-          )}
-          {stepSources.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-muted-foreground text-sm">{t.sourcesLabel}:</span>
-              <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} className="ml-0" />
-            </div>
-          )}
-        </div>
+        <h2 className="text-foreground text-lg leading-snug font-semibold">{step.title}</h2>
       </div>
+      <p className="text-foreground/85 text-sm leading-relaxed text-pretty">{step.explanation}</p>
+      {step.try_this && (
+        <div className="bg-practice border-l-practice-accent rounded-r-lg border-l-4 px-3.5 py-3">
+          <p className="text-practice-foreground mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
+            {t.tryThisLabel}
+          </p>
+          <p className="text-foreground/80 text-sm leading-relaxed text-pretty">{step.try_this}</p>
+        </div>
+      )}
+      {stepSources.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="text-muted-foreground text-sm">{t.sourcesLabel}:</span>
+          <Citations sources={stepSources} sourceCount={sourceCount} onCite={onCite} className="ml-0" />
+        </div>
+      )}
     </div>
   )
 }
@@ -500,7 +499,7 @@ function TopicPills({
       {heading && (
         <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{label}</p>
       )}
-      <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-0" aria-label={label}>
+      <ul className={cn('mb-1 flex flex-wrap gap-1.5 pl-0', !heading && 'mt-2')} aria-label={label}>
         {topics.map((topic) => (
           <li key={topic}>
             {onSearchTopic ? (

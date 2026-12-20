@@ -121,6 +121,9 @@ describe('App static markup', () => {
     expect(html).toContain('Start here.')
     expect(html).toContain(`>${t.sourcesLabel}:</span>`)
     expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
+    // Step titles are h2 under the page h1; Sources stays a sibling h2 (no skipped level).
+    expect(html).toContain('<h2 class="text-foreground text-lg')
+    expect(html).not.toMatch(/<h3/)
     // Inline citation pills show the number only; out-of-range indexes stay hidden.
     expect(html).toContain(`aria-label="${t.citationLabel(1)}"`)
     expect(html).toMatch(new RegExp(`aria-label="${t.citationLabel(1)}"[^>]*>1<`))
@@ -143,7 +146,27 @@ describe('App static markup', () => {
     expect(html).toContain('Futures')
     expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
     expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
-    expect(html).toContain('border-t-[var(--brand)]')
+    expect(html).toContain('border-t-brand')
+  })
+
+  it('falls back to the summary card when a guide has no steps', () => {
+    mockState({
+      phase: 'done',
+      topic: 'empty guide',
+      steps: [],
+      resources: [resource],
+      answer: {
+        format: 'guide',
+        overview: { text: 'Overview only.', sources: [1] },
+        steps: [],
+        next_topics: ['More'],
+      },
+    })
+    const html = renderApp()
+    expect(html).toContain('Overview only.')
+    expect(html).toContain('border-t-brand')
+    expect(html).not.toContain(`>${t.sourcesLabel}:</span>`)
+    expect(html).toContain('More')
   })
 
   it('keeps related-topic text non-clickable and disables next-topic pills while a run is open', () => {
@@ -530,13 +553,16 @@ describe('GuideStepCard', () => {
       }),
     )
     expect(html).toContain('Define Asynchronous Functions')
+    expect(html).toContain('<h2')
     expect(html).toContain('Use async fn.')
     expect(html).toContain(t.tryThisLabel)
     expect(html).toContain('Write a small async fn.')
     expect(html).toContain('bg-practice')
+    expect(html).toContain('border-l-4')
+    expect(html).toContain('rounded-[12px]')
     expect(html).toContain(`>${t.sourcesLabel}:</span>`)
     expect(html).toContain(`aria-label="${t.citationLabel(2)}"`)
-    expect(html).toContain('border-t-[var(--brand)]')
+    expect(html).toContain('border-t-brand')
   })
 
   it('hides the practice box when try_this is empty', () => {
@@ -556,5 +582,24 @@ describe('GuideStepCard', () => {
     expect(html).toContain('Read the docs')
     expect(html).not.toContain('bg-practice')
     expect(html).not.toContain(t.tryThisLabel)
+  })
+
+  it('hides the sources footer when a step has no valid sources', () => {
+    const html = renderToStaticMarkup(
+      createElement(GuideStepCard, {
+        step: {
+          title: 'No sources here',
+          explanation: 'Nothing to cite.',
+          try_this: '',
+          sources: [99],
+        },
+        index: 3,
+        sourceCount: 2,
+        onCite: () => {},
+      }),
+    )
+    expect(html).toContain('No sources here')
+    expect(html).not.toContain(`>${t.sourcesLabel}:</span>`)
+    expect(html).not.toContain(`aria-label="${t.citationLabel(99)}"`)
   })
 })
