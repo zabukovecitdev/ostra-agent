@@ -1,3 +1,4 @@
+import contextvars
 import threading
 
 import pytest
@@ -33,6 +34,12 @@ from ostra_agent.nodes import (
     write_answer,
 )
 from ostra_agent.search import SearchHit
+
+# Used by the extract_notes contextvars regression test. ThreadPoolExecutor workers do not
+# inherit ContextVar values unless extract_notes copies the calling context into each worker.
+_NOTE_WORKER_TOKEN: contextvars.ContextVar[object | None] = contextvars.ContextVar(
+    "note_worker_token", default=None
+)
 
 
 def hit(url, title="t"):
@@ -436,6 +443,34 @@ def test_extract_notes_sorts_successful_notes_by_source_index(monkeypatch):
     assert [notes.index for notes in result] == [1, 2]
     assert [notes.summary for notes in result] == ["Slow", "Fast"]
     assert set(started) == {"https://a.com/fast", "https://a.com/slow"}
+
+
+def test_extract_notes_passes_contextvars_to_worker_threads(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    expected = object()
+    seen: list[object] = []
+
+    def fake_ask(schema, prompt_name, **variables):
+        seen.append(_NOTE_WORKER_TOKEN.get())
+        return NotesContent(summary=variables["title"], key_points=[], steps=[], pitfalls=[])
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    token = _NOTE_WORKER_TOKEN.set(expected)
+    try:
+        result = extract_notes(
+            {
+                "topic": "rust",
+                "fetched_sources": [
+                    fetched(1, "https://a.com/one", "One"),
+                    fetched(2, "https://a.com/two", "Two"),
+                ],
+            }
+        )["page_notes"]
+    finally:
+        _NOTE_WORKER_TOKEN.reset(token)
+
+    assert [notes.index for notes in result] == [1, 2]
+    assert seen == [expected, expected]
 
 
 def test_notes_from_page_keeps_the_source_index(fake_model):
