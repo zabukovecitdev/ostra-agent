@@ -14,10 +14,24 @@ from langgraph.types import Send
 
 from ostra_agent.config import settings
 from ostra_agent.crawler import fetch_page
+from ostra_agent.errors import UserFacingError
 from ostra_agent.llm import BAD_ANSWER_ERRORS, ask
 from ostra_agent.memory import research_namespace
-from ostra_agent.models import FetchedSource, RelatedTopics, Resource, SearchPlan, Selection
-from ostra_agent.prompts import PLAN_PROMPT_NAME, RANK_PROMPT_NAME, RELATED_TOPICS_PROMPT_NAME
+from ostra_agent.models import (
+    FetchedSource,
+    NotesContent,
+    PageNotes,
+    RelatedTopics,
+    Resource,
+    SearchPlan,
+    Selection,
+)
+from ostra_agent.prompts import (
+    EXTRACT_NOTES_PROMPT_NAME,
+    PLAN_PROMPT_NAME,
+    RANK_PROMPT_NAME,
+    RELATED_TOPICS_PROMPT_NAME,
+)
 from ostra_agent.search import SearchHit, search_web
 
 log = logging.getLogger(__name__)
@@ -45,6 +59,7 @@ class State(TypedDict):
     searched: Annotated[list[str], operator.add]
     resources: list[Resource]
     fetched_sources: list[FetchedSource]
+    page_notes: list[PageNotes]
 
 
 class SearchTask(TypedDict):
@@ -196,6 +211,91 @@ def fetch_sources(state: State) -> dict[str, Any]:
             fetched.append(source)
     fetched.sort(key=lambda source: source.index)
     return {"fetched_sources": fetched}
+
+
+def extract_notes(state: State) -> dict[str, Any]:
+    """Turns each successfully fetched page into short notes with one model call per page.
+
+    Pages with a fetch error or empty Markdown are skipped. Calls run in parallel. A page
+    whose model call fails is dropped; the others are kept. Lists are cut to five items.
+
+    Args:
+        state: The graph state. The step reads `topic` and `fetched_sources`.
+
+    Returns:
+        The update for `page_notes`: notes with their source index, ordered by that index.
+    """
+    sources = [
+        source for source in state.get("fetched_sources", []) if not source.error and source.markdown.strip()
+    ]
+    if not sources:
+        return {"page_notes": []}
+
+    topic = state["topic"]
+    notes: list[PageNotes] = []
+    with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
+        futures = {pool.submit(notes_from_page, topic, source): source for source in sources}
+        for future in as_completed(futures):
+            try:
+                page_notes = future.result()
+            except UserFacingError:
+                raise
+            except Exception as error:
+                source = futures[future]
+                log.warning("could not extract notes for %s: %s", source.url, error)
+                continue
+            if page_notes is not None:
+                notes.append(page_notes)
+    notes.sort(key=lambda item: item.index)
+    return {"page_notes": notes}
+
+
+def notes_from_page(topic: str, source: FetchedSource) -> PageNotes | None:
+    """Asks the model for short notes from one fetched page.
+
+    Args:
+        topic: The learner's topic.
+        source: A successfully fetched page.
+
+    Returns:
+        Notes with the source index, or None when the model answer cannot be used.
+
+    Raises:
+        UserFacingError: When Langfuse or the gateway fails for this call.
+    """
+    markdown = source.markdown[: settings.max_page_chars]
+    try:
+        content = ask(
+            NotesContent,
+            EXTRACT_NOTES_PROMPT_NAME,
+            topic=topic,
+            title=source.title,
+            url=source.url,
+            markdown=markdown,
+        )
+    except BAD_ANSWER_ERRORS as error:
+        log.warning("could not extract notes for %s: %s", source.url, error)
+        return None
+    return PageNotes(
+        index=source.index,
+        summary=content.summary.strip(),
+        key_points=short_list(content.key_points),
+        steps=short_list(content.steps),
+        pitfalls=short_list(content.pitfalls),
+    )
+
+
+def short_list(items: list[str]) -> list[str]:
+    """Keeps at most five non-blank list items, in order.
+
+    Args:
+        items: The raw list from the model.
+
+    Returns:
+        Up to five stripped, non-empty strings.
+    """
+    cleaned = [item.strip() for item in items if item and item.strip()]
+    return cleaned[:5]
 
 
 def progress_writer() -> Callable[[dict[str, Any]], None]:

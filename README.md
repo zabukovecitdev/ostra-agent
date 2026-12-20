@@ -202,6 +202,7 @@ a missing or invalid value stops the program with one line per problem.
 | `RESEARCH_MAX_LINKS` | `10` | Links returned |
 | `RESEARCH_MAX_SOURCES` | `5` | Top ranked pages to read through ostra-crawler after ranking |
 | `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once |
+| `RESEARCH_MAX_PAGE_CHARS` | `15000` | Max Markdown characters sent to the model when extracting notes from one page |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |

@@ -1,12 +1,14 @@
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
-from ostra_agent.models import RelatedTopics, Resource, SearchPlan, Selection
+from ostra_agent.models import FetchedSource, NotesContent, RelatedTopics, Resource, SearchPlan, Selection
 from ostra_agent.nodes import (
     dedupe,
     expand_topics,
+    extract_notes,
     fetch_sources,
     format_candidates,
     normalize_url,
+    notes_from_page,
     pages_to_fetch,
     plan,
     rank,
@@ -139,3 +141,99 @@ def test_read_ranked_page_retries_once_then_keeps_a_failed_status(monkeypatch):
     assert source.index == 2
     assert source.error == "Not found."
     assert source.markdown == ""
+
+
+def fetched(index, url="https://a.com", title="A", markdown="# body", error=""):
+    return FetchedSource(index=index, url=url, title=title, markdown=markdown, error=error)
+
+
+def test_extract_notes_skips_failed_and_empty_pages(fake_model):
+    model = fake_model(
+        NotesContent(summary="About A", key_points=["one"], steps=["do"], pitfalls=["careful"])
+    )
+
+    result = extract_notes(
+        {
+            "topic": "rust",
+            "fetched_sources": [
+                fetched(1, "https://a.com/ok", "OK", markdown="# good page"),
+                fetched(2, "https://a.com/bad", "Bad", markdown="", error="crawl down"),
+                fetched(3, "https://a.com/blank", "Blank", markdown="   "),
+            ],
+        }
+    )["page_notes"]
+
+    assert [notes.index for notes in result] == [1]
+    assert result[0].summary == "About A"
+    assert result[0].key_points == ["one"]
+    assert result[0].steps == ["do"]
+    assert result[0].pitfalls == ["careful"]
+    assert model.schema is NotesContent
+    assert model.prompt.startswith("extract-notes\ntopic: rust\n")
+    assert "title: OK" in model.prompt
+    assert "url: https://a.com/ok" in model.prompt
+    assert "# good page" in model.prompt
+
+
+def test_extract_notes_truncates_markdown_before_the_call(fake_model, monkeypatch):
+    monkeypatch.setattr(settings, "max_page_chars", 10)
+    model = fake_model(NotesContent(summary="s", key_points=[], steps=[], pitfalls=[]))
+
+    extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [fetched(1, markdown="abcdefghijklmnop")],
+        }
+    )
+
+    assert "markdown: abcdefghij" in model.prompt
+    assert "abcdefghijklmnop" not in model.prompt
+
+
+def test_extract_notes_drops_only_the_failed_page(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    calls: list[str] = []
+
+    def fake_ask(schema, prompt_name, **variables):
+        calls.append(variables["url"])
+        if variables["url"].endswith("/bad"):
+            raise ValueError("Invalid json output")
+        if variables["url"].endswith("/boom"):
+            raise RuntimeError("unexpected worker failure")
+        # model_construct skips max_length so short_list can be checked
+        return NotesContent.model_construct(
+            summary=f"notes for {variables['title']}",
+            key_points=["a", "b", "c", "d", "e", "f"],
+            steps=[" ", "step"],
+            pitfalls=[],
+        )
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    result = extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [
+                fetched(3, "https://a.com/bad", "Bad", markdown="# bad"),
+                fetched(1, "https://a.com/ok", "OK", markdown="# ok"),
+                fetched(2, "https://a.com/boom", "Boom", markdown="# boom"),
+            ],
+        }
+    )["page_notes"]
+
+    assert sorted(calls) == ["https://a.com/bad", "https://a.com/boom", "https://a.com/ok"]
+    assert [notes.index for notes in result] == [1]
+    assert result[0].summary == "notes for OK"
+    assert result[0].key_points == ["a", "b", "c", "d", "e"]
+    assert result[0].steps == ["step"]
+    assert result[0].pitfalls == []
+
+
+def test_notes_from_page_keeps_the_source_index(fake_model):
+    fake_model(NotesContent(summary="S", key_points=[], steps=[], pitfalls=[]))
+
+    notes = notes_from_page("topic", fetched(4, title="T", markdown="# m"))
+
+    assert notes is not None
+    assert notes.index == 4
+    assert notes.summary == "S"

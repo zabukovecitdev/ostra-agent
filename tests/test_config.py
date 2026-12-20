@@ -55,6 +55,7 @@ def test_empty_values_use_defaults(monkeypatch):
     assert settings.max_links == 10
     assert settings.max_sources == 5
     assert settings.max_parallel_fetches == 3
+    assert settings.max_page_chars == 15000
     assert settings.gateway_model == "ollama:qwen3.5:9b"
     assert settings.gateway_timeout == 120
     assert settings.database_url is None

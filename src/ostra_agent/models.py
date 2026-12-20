@@ -53,3 +53,26 @@ class FetchedSource(BaseModel):
     title: str
     markdown: str = ""
     error: str = ""
+
+
+class NotesContent(BaseModel):
+    """The model's answer for one page: short notes without the source index."""
+
+    summary: str = Field(description="One or two sentences on what the page covers.")
+    key_points: list[str] = Field(description="Up to five important facts or ideas.", max_length=5)
+    steps: list[str] = Field(description="Up to five practical steps, if any.", max_length=5)
+    pitfalls: list[str] = Field(description="Up to five warnings or common mistakes, if any.", max_length=5)
+
+
+class PageNotes(BaseModel):
+    """Short notes from one fetched page, kept with the ranked source index.
+
+    `index` matches `FetchedSource.index`. The extract step sets it after the model returns
+    `NotesContent`. Each list holds at most five items.
+    """
+
+    index: int
+    summary: str
+    key_points: list[str]
+    steps: list[str]
+    pitfalls: list[str]

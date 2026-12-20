@@ -5,7 +5,7 @@ import pytest
 from ostra_agent import graph, nodes
 from ostra_agent.config import settings
 from ostra_agent.memory import research_namespace
-from ostra_agent.models import Pick, RelatedTopics, SearchPlan, Selection
+from ostra_agent.models import NotesContent, Pick, RelatedTopics, SearchPlan, Selection
 from ostra_agent.search import SearchHit
 
 
@@ -33,6 +33,8 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
             return RelatedTopics(topics=list(related))
         if schema is SearchPlan:
             return SearchPlan(queries=queries)
+        if schema is NotesContent:
+            return NotesContent(summary="notes", key_points=[], steps=[], pitfalls=[])
         calls["ranked_hits"] = [
             line for line in variables["candidates"].splitlines() if " | https://" in line
         ]

@@ -12,6 +12,7 @@ from ostra_agent.tracing import start_langfuse
 RELATED_TOPICS_PROMPT_NAME = "related-topics"
 PLAN_PROMPT_NAME = "plan-queries"
 RANK_PROMPT_NAME = "rank-results"
+EXTRACT_NOTES_PROMPT_NAME = "extract-notes"
 PROMPT_LABEL = "production"
 FETCH_TIMEOUT_SECONDS = 5
 FETCH_RETRIES = 1
