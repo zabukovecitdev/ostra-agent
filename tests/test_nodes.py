@@ -1,5 +1,6 @@
 import contextvars
 import threading
+from typing import Any
 
 import pytest
 
@@ -123,7 +124,13 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 3)
     monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    # Streamed read events must keep the full crawled text; RESEARCH_MAX_PAGE_CHARS only
+    # truncates later when notes are extracted for the model.
+    monkeypatch.setattr(settings, "max_page_chars", 10)
+    full_markdown = "abcdefghijklmnop"
+    assert len(full_markdown) > settings.max_page_chars
     calls: list[str] = []
+    streamed: list[dict[str, Any]] = []
 
     def fake_fetch_page(url):
         calls.append(url)
@@ -131,9 +138,10 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
             raise RuntimeError("crawl down")
         if url.endswith("/slow"):
             return Page(url=url, done=False)
-        return Page(url=url, done=True, status="completed", markdown=f"# {url}")
+        return Page(url=url, done=True, status="completed", markdown=full_markdown)
 
     monkeypatch.setattr("ostra_agent.nodes.fetch_page", fake_fetch_page)
+    monkeypatch.setattr("ostra_agent.nodes.progress_writer", lambda: streamed.append)
 
     resources = [
         resource("https://a.com/ok", "OK"),
@@ -144,12 +152,29 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
     result = fetch_sources({"resources": resources})["fetched_sources"]
 
     assert [source.index for source in result] == [1, 3, 4]
-    assert result[0].markdown == "# https://a.com/ok"
+    assert result[0].markdown == full_markdown
     assert result[0].error == ""
     assert result[1].error == "crawl down"
     assert result[1].markdown == ""
     assert result[2].error == "Page was not ready in time"
     assert calls.count("https://a.com/slow") == 2
+
+    assert len(streamed) == 3
+    assert all(event["event"] == "read" for event in streamed)
+    assert {event["total"] for event in streamed} == {3}
+    assert sorted(event["done"] for event in streamed) == [1, 2, 3]
+    by_index = {event["index"]: event for event in streamed}
+    assert by_index[1]["ok"] is True
+    assert by_index[1]["markdown"] == full_markdown
+    assert len(by_index[1]["markdown"]) > settings.max_page_chars
+    assert by_index[1]["error"] == ""
+    assert by_index[1]["url"] == "https://a.com/ok"
+    assert by_index[3]["ok"] is False
+    assert by_index[3]["markdown"] == ""
+    assert by_index[3]["error"] == "crawl down"
+    assert by_index[4]["ok"] is False
+    assert by_index[4]["markdown"] == ""
+    assert by_index[4]["error"] == "Page was not ready in time"
 
 
 def test_read_ranked_page_retries_once_then_keeps_a_failed_status(monkeypatch):
