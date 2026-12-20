@@ -41,6 +41,9 @@ export type Messages = {
     searching: string
     searchingProgress: (done: number, total: number) => string
     ranking: string
+    reading: string
+    readingProgress: (done: number, total: number) => string
+    writing: string
   }
   steps: {
     relatedTopics: (n: number) => string
@@ -48,8 +51,16 @@ export type Messages = {
     searched: (query: string) => string
     results: (n: number) => string
     pickedLinks: (n: number) => string
+    readPage: (host: string) => string
+    readOk: string
+    readFailed: string
   }
   relatedTopicsLabel: string
+  nextTopicsLabel: string
+  sourcesLabel: string
+  tryThisLabel: string
+  citationLabel: (n: number) => string
+  searchTopic: (topic: string) => string
   kinds: Record<ResourceKind, string>
   somethingWentWrong: string
   closeToast: string

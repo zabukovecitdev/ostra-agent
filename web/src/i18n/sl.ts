@@ -14,6 +14,9 @@ export const sl: Messages = {
     searching: 'Iščem po spletu',
     searchingProgress: (done, total) => `Iščem po spletu · ${done} od ${total}`,
     ranking: 'Izbiram najboljše povezave',
+    reading: 'Berem najboljše strani',
+    readingProgress: (done, total) => `Berem najboljše strani · ${done} od ${total}`,
+    writing: 'Pišem odgovor',
   },
   steps: {
     relatedTopics: (n) =>
@@ -39,8 +42,16 @@ export const sl: Messages = {
         few: 'Izbrane najboljše {n} povezave',
         other: 'Izbranih najboljših {n} povezav',
       }),
+    readPage: (host) => `Prebrano ${host}`,
+    readOk: 'ok',
+    readFailed: 'ni uspelo',
   },
   relatedTopicsLabel: 'Sorodne teme',
+  nextTopicsLabel: 'Naslednje teme',
+  sourcesLabel: 'Viri',
+  tryThisLabel: 'Poskusi to',
+  citationLabel: (n) => `Pojdi na vir ${n}`,
+  searchTopic: (topic) => `Išči „${topic}“`,
   kinds: {
     documentation: 'Dokumentacija',
     tutorial: 'Vodič',

@@ -7,7 +7,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
 import { kindLabel, t } from '@/i18n'
-import { useResearch, type Resource, type ResearchState, type Stage, type Step } from '@/lib/research'
+import {
+  useResearch,
+  type Answer,
+  type Resource,
+  type ResearchState,
+  type Stage,
+  type Step,
+} from '@/lib/research'
 import { cn } from '@/lib/utils'
 
 export default function App() {
@@ -30,6 +37,13 @@ export default function App() {
   function submit(e: FormEvent) {
     e.preventDefault()
     start(topic)
+  }
+
+  function searchTopic(next: string) {
+    const value = next.trim()
+    if (!value || running) return
+    setTopic(value)
+    start(value)
   }
 
   return (
@@ -84,7 +98,7 @@ export default function App() {
           </div>
         </form>
 
-        {!idle && <Progress key={state.topic} state={state} />}
+        {!idle && <Progress key={state.topic} state={state} onSearchTopic={searchTopic} />}
       </div>
       <Toaster
         closeButton
@@ -95,7 +109,30 @@ export default function App() {
   )
 }
 
-function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> }) {
+function Progress({
+  state,
+  onSearchTopic,
+}: {
+  state: Exclude<ResearchState, { phase: 'idle' }>
+  onSearchTopic: (topic: string) => void
+}) {
+  const resources = 'resources' in state ? state.resources : undefined
+  const answer = 'answer' in state ? state.answer : undefined
+  const [highlight, setHighlight] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (highlight === null) return
+    const timer = window.setTimeout(() => setHighlight(null), 1600)
+    return () => window.clearTimeout(timer)
+  }, [highlight])
+
+  function goToSource(index: number) {
+    const el = document.getElementById(`source-${index}`)
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlight(index)
+  }
+
   return (
     <section className="mt-14 flex w-full flex-col items-center" aria-live="polite">
       {state.phase === 'running' && (
@@ -109,9 +146,17 @@ function Progress({ state }: { state: Exclude<ResearchState, { phase: 'idle' }> 
         </div>
       )}
 
-      <Steps steps={state.steps} compact={state.phase === 'done'} />
+      <Steps
+        steps={state.steps}
+        compact={state.phase === 'done'}
+        onSearchTopic={state.phase === 'running' ? undefined : onSearchTopic}
+      />
 
-      {state.phase === 'done' && <Results resources={state.resources} />}
+      {answer && <AnswerView answer={answer} onCite={goToSource} onSearchTopic={onSearchTopic} />}
+
+      {resources && resources.length > 0 && (
+        <Results resources={resources} highlight={highlight} />
+      )}
 
       {state.phase === 'error' && (
         <div className="fade-up text-muted-foreground mt-8 flex items-start gap-3 text-sm">
@@ -132,6 +177,8 @@ const orbStates: Record<Stage, OrbState> = {
   planning: 'composing',
   searching: 'searching',
   ranking: 'solving',
+  reading: 'searching',
+  writing: 'composing',
 }
 
 function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
@@ -144,10 +191,22 @@ function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
       return state.total ? t.stages.searchingProgress(state.done, state.total) : t.stages.searching
     case 'ranking':
       return t.stages.ranking
+    case 'reading':
+      return state.total ? t.stages.readingProgress(state.done, state.total) : t.stages.reading
+    case 'writing':
+      return t.stages.writing
   }
 }
 
-function Steps({ steps, compact }: { steps: Step[]; compact: boolean }) {
+function Steps({
+  steps,
+  compact,
+  onSearchTopic,
+}: {
+  steps: Step[]
+  compact: boolean
+  onSearchTopic?: (topic: string) => void
+}) {
   if (!steps.length) return null
   return (
     <ol className={cn('mt-6 w-full space-y-2 transition-opacity duration-500', compact && 'opacity-60')}>
@@ -163,13 +222,9 @@ function Steps({ steps, compact }: { steps: Step[]; compact: boolean }) {
             )}
           </div>
           {step.tags && (
-            <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-8" aria-label={t.relatedTopicsLabel}>
-              {step.tags.map((tag) => (
-                <li key={tag} className="bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 text-xs">
-                  {tag}
-                </li>
-              ))}
-            </ul>
+            <div className="pl-8">
+              <TopicPills topics={step.tags} label={t.relatedTopicsLabel} onSearchTopic={onSearchTopic} />
+            </div>
           )}
         </li>
       ))}
@@ -177,41 +232,156 @@ function Steps({ steps, compact }: { steps: Step[]; compact: boolean }) {
   )
 }
 
-function Results({ resources }: { resources: Resource[] }) {
+function AnswerView({
+  answer,
+  onCite,
+  onSearchTopic,
+}: {
+  answer: Answer
+  onCite: (index: number) => void
+  onSearchTopic: (topic: string) => void
+}) {
   return (
-    <ul className="mt-10 w-full space-y-1">
-      {resources.map((r, i) => (
-        <li key={r.url} className="fade-up" style={{ animationDelay: `${150 + i * 70}ms` }}>
-          <a
-            href={r.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group hover:bg-card -mx-4 flex flex-col gap-1 rounded-xl px-4 py-3 transition-colors hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-16px_rgb(0_0_0/0.15)]"
-          >
-            <span className="flex items-start gap-2 font-medium">
-              <span className="group-hover:underline group-hover:decoration-foreground/30 underline-offset-4">
-                {r.title || r.url}
-              </span>
-              <ArrowUpRight
-                aria-hidden
-                className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-              />
-              <span className="sr-only">{t.opensInNewTab}</span>
-            </span>
-            <span className="text-muted-foreground flex items-center gap-2 text-xs">
-              <span className="truncate">{hostname(r.url)}</span>
-              {r.kind && r.kind !== 'other' && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span className="shrink-0">{kindLabel(t.kinds, r.kind)}</span>
-                </>
+    <article className="fade-up mt-10 w-full space-y-6">
+      <div className="space-y-2">
+        <p className="text-foreground text-base leading-relaxed text-pretty">{answer.overview.text}</p>
+        <Citations sources={answer.overview.sources} onCite={onCite} />
+      </div>
+
+      {answer.format === 'guide' && answer.steps.length > 0 && (
+        <ol className="space-y-5">
+          {answer.steps.map((step, i) => (
+            <li key={`${step.title}-${i}`} className="space-y-1.5">
+              <h3 className="text-foreground font-medium">
+                <span className="text-muted-foreground mr-2 tabular-nums">{i + 1}.</span>
+                {step.title}
+              </h3>
+              <p className="text-muted-foreground text-sm leading-relaxed text-pretty">{step.explanation}</p>
+              {step.try_this && (
+                <p className="text-muted-foreground text-sm">
+                  <span className="text-foreground/80 font-medium">{t.tryThisLabel}: </span>
+                  {step.try_this}
+                </p>
               )}
+              <Citations sources={step.sources} onCite={onCite} />
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {answer.next_topics.length > 0 && (
+        <TopicPills topics={answer.next_topics} label={t.nextTopicsLabel} onSearchTopic={onSearchTopic} />
+      )}
+    </article>
+  )
+}
+
+function Citations({ sources, onCite }: { sources: number[]; onCite: (index: number) => void }) {
+  if (!sources.length) return null
+  return (
+    <p className="flex flex-wrap gap-1.5">
+      {sources.map((index) => (
+        <button
+          key={index}
+          type="button"
+          onClick={() => onCite(index)}
+          className="text-muted-foreground hover:text-foreground hover:bg-secondary focus-visible:ring-ring rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          aria-label={t.citationLabel(index)}
+        >
+          [{index}]
+        </button>
+      ))}
+    </p>
+  )
+}
+
+function TopicPills({
+  topics,
+  label,
+  onSearchTopic,
+}: {
+  topics: string[]
+  label: string
+  onSearchTopic?: (topic: string) => void
+}) {
+  return (
+    <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-0" aria-label={label}>
+      {topics.map((topic) => (
+        <li key={topic}>
+          {onSearchTopic ? (
+            <button
+              type="button"
+              onClick={() => onSearchTopic(topic)}
+              className="bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring rounded-full px-2.5 py-0.5 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              aria-label={t.searchTopic(topic)}
+            >
+              {topic}
+            </button>
+          ) : (
+            <span className="bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 text-xs">
+              {topic}
             </span>
-            {r.reason && <span className="text-muted-foreground line-clamp-2 text-sm">{r.reason}</span>}
-          </a>
+          )}
         </li>
       ))}
     </ul>
+  )
+}
+
+function Results({ resources, highlight }: { resources: Resource[]; highlight: number | null }) {
+  return (
+    <div className="mt-10 w-full">
+      <h2 className="text-muted-foreground mb-3 text-xs font-medium tracking-wide uppercase">{t.sourcesLabel}</h2>
+      <ol className="w-full space-y-1">
+        {resources.map((r, i) => {
+          const index = i + 1
+          return (
+            <li
+              key={r.url}
+              id={`source-${index}`}
+              className={cn(
+                'fade-up scroll-mt-24 rounded-xl transition-[box-shadow,background-color] duration-500',
+                highlight === index && 'source-highlight',
+              )}
+              style={{ animationDelay: `${150 + i * 70}ms` }}
+            >
+              <a
+                href={r.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group hover:bg-card -mx-4 flex gap-3 rounded-xl px-4 py-3 transition-colors hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-16px_rgb(0_0_0/0.15)]"
+              >
+                <span className="text-muted-foreground mt-0.5 w-5 shrink-0 text-sm tabular-nums" aria-hidden>
+                  {index}.
+                </span>
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="flex items-start gap-2 font-medium">
+                    <span className="group-hover:underline group-hover:decoration-foreground/30 underline-offset-4">
+                      {r.title || r.url}
+                    </span>
+                    <ArrowUpRight
+                      aria-hidden
+                      className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                    />
+                    <span className="sr-only">{t.opensInNewTab}</span>
+                  </span>
+                  <span className="text-muted-foreground flex items-center gap-2 text-xs">
+                    <span className="truncate">{hostname(r.url)}</span>
+                    {r.kind && r.kind !== 'other' && (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span className="shrink-0">{kindLabel(t.kinds, r.kind)}</span>
+                      </>
+                    )}
+                  </span>
+                  {r.reason && <span className="text-muted-foreground line-clamp-2 text-sm">{r.reason}</span>}
+                </span>
+              </a>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
   )
 }
 

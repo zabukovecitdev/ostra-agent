@@ -14,6 +14,9 @@ export const es: Messages = {
     searching: 'Buscando en la web',
     searchingProgress: (done, total) => `Buscando en la web · ${done} de ${total}`,
     ranking: 'Eligiendo los mejores enlaces',
+    reading: 'Leyendo las mejores páginas',
+    readingProgress: (done, total) => `Leyendo las mejores páginas · ${done} de ${total}`,
+    writing: 'Escribiendo la respuesta',
   },
   steps: {
     relatedTopics: (n) =>
@@ -22,8 +25,16 @@ export const es: Messages = {
     searched: (query) => `Búsqueda: “${query}”`,
     results: (n) => plural('es', n, { one: '{n} resultado', other: '{n} resultados' }),
     pickedLinks: (n) => plural('es', n, { one: 'Elegido el mejor enlace', other: 'Elegidos los {n} mejores enlaces' }),
+    readPage: (host) => `Leído ${host}`,
+    readOk: 'ok',
+    readFailed: 'falló',
   },
   relatedTopicsLabel: 'Temas relacionados',
+  nextTopicsLabel: 'Temas siguientes',
+  sourcesLabel: 'Fuentes',
+  tryThisLabel: 'Prueba esto',
+  citationLabel: (n) => `Ir a la fuente ${n}`,
+  searchTopic: (topic) => `Buscar “${topic}”`,
   kinds: {
     documentation: 'Documentación',
     tutorial: 'Tutorial',
