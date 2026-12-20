@@ -417,6 +417,23 @@ def test_write_answer_skips_when_the_model_answer_is_bad(monkeypatch):
     assert result == {"answer": None}
 
 
+def test_write_answer_skips_when_the_gateway_fails(monkeypatch):
+    def paused_ask(schema, prompt_name, **variables):
+        raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", paused_ask)
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1)],
+            "related_topics": ["tokio"],
+        }
+    )
+
+    assert result == {"answer": None}
+
+
 def test_write_answer_caps_guide_steps_and_keeps_only_real_sources(fake_model):
     steps = [
         GuideStep(title=f"Step {number}", explanation=f"Do {number}.", try_this="", sources=[1, 50])
@@ -445,6 +462,36 @@ def test_write_answer_caps_guide_steps_and_keeps_only_real_sources(fake_model):
     assert result.overview.sources == [1]
     assert all(step.sources == [1] for step in result.steps)
     assert result.next_topics == ["next"]
+
+
+def test_write_answer_falls_back_to_a_real_source_when_citations_are_invalid(fake_model):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="Intro with bad citations.", sources=[99]),
+            steps=[
+                GuideStep(title="One", explanation="First.", try_this="", sources=[88]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[1]),
+            ],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "guide"
+    assert result.overview.sources == [1]
+    assert result.steps[0].sources == [1]
+    assert result.steps[1].sources == [1]
+    assert result.steps[2].sources == [1]
 
 
 def test_write_answer_turns_a_short_guide_into_a_summary(fake_model):

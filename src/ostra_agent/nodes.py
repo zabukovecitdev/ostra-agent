@@ -260,8 +260,9 @@ def write_answer(state: State) -> dict[str, Any]:
 
     Skips when there are no notes (crawler off or every page failed). Drops source
     indexes that are not in the notes. When the model gives no next topics, reuses
-    the related topics from earlier in the run. A bad model answer leaves no answer
-    and keeps the ranked links.
+    the related topics from earlier in the run. A bad model answer, or a gateway or
+    Langfuse failure in this step, leaves no answer and keeps the ranked links so
+    remember can still run.
 
     Args:
         state: The graph state. The step reads `topic`, `page_notes` and `related_topics`.
@@ -281,7 +282,7 @@ def write_answer(state: State) -> dict[str, Any]:
             topic=state["topic"],
             notes=format_notes(notes),
         )
-    except BAD_ANSWER_ERRORS as error:
+    except (*BAD_ANSWER_ERRORS, UserFacingError) as error:
         log.warning("could not write answer for %r: %s", state["topic"], error)
         return {"answer": None}
 
@@ -320,11 +321,12 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
 
     Returns:
         A cleaned answer. A summary has no steps. A guide keeps three to seven steps;
-        fewer than three usable steps become a summary.
+        fewer than three usable steps become a summary. Each kept overview and step
+        cites at least one real note index when notes exist.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
-        sources=keep_source_indexes(draft.overview.sources, allowed),
+        sources=cite_sources(draft.overview.sources, allowed),
     )
     steps: list[GuideStep] = []
     if draft.format == "guide":
@@ -338,7 +340,7 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
                     title=title,
                     explanation=explanation,
                     try_this=step.try_this.strip(),
-                    sources=keep_source_indexes(step.sources, allowed),
+                    sources=cite_sources(step.sources, allowed),
                 )
             )
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
@@ -354,6 +356,24 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
         steps=steps if answer_format == "guide" else [],
         next_topics=next_topics,
     )
+
+
+def cite_sources(indexes: list[int], allowed: set[int]) -> list[int]:
+    """Keeps real source indexes, or one real fallback when every cited index is invalid.
+
+    Args:
+        indexes: Indexes the model cited.
+        allowed: Indexes that exist in the page notes.
+
+    Returns:
+        Valid indexes in order, without repeats. When none of the cited indexes are
+        valid and notes exist, the lowest allowed index is used so the text still
+        points at a real fetched source.
+    """
+    kept = keep_source_indexes(indexes, allowed)
+    if kept or not allowed:
+        return kept
+    return [min(allowed)]
 
 
 def keep_source_indexes(indexes: list[int], allowed: set[int]) -> list[int]:
