@@ -11,7 +11,8 @@ def main() -> int:
     """Runs the research agent from the command line and prints the answer and links.
 
     When page notes exist, the guide or summary is printed first, then the ranked links.
-    With `--json`, stdout is an object with `answer` and `resources`. Logs go to stderr,
+    With `--json`, stdout stays a JSON array of resources so existing consumers keep
+    working. The written answer is printed only in the text output. Logs go to stderr,
     so the JSON output on stdout stays valid. The `-v` flag also shows the logs of the
     libraries.
 
@@ -32,7 +33,7 @@ def main() -> int:
         default=None,
         help="How many links to return (default: $RESEARCH_MAX_LINKS)",
     )
-    parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
+    parser.add_argument("--json", action="store_true", help="Print a JSON array of resources")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -82,11 +83,7 @@ def main() -> int:
         return 1
 
     if args.json:
-        payload = {
-            "answer": answer.model_dump() if answer is not None else None,
-            "resources": [resource.model_dump() for resource in resources],
-        }
-        json.dump(payload, sys.stdout, indent=2)
+        json.dump([resource.model_dump() for resource in resources], sys.stdout, indent=2)
         print()
         return 0
     if answer is not None:

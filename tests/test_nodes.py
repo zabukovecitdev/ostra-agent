@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from ostra_agent.config import settings
@@ -156,6 +158,18 @@ def test_read_ranked_page_retries_once_then_keeps_a_failed_status(monkeypatch):
 
     assert source.index == 2
     assert source.error == "Not found."
+    assert source.markdown == ""
+
+
+def test_read_ranked_page_uses_fallback_when_exception_message_is_empty(monkeypatch):
+    def fake_fetch_page(url):
+        raise TimeoutError()
+
+    monkeypatch.setattr("ostra_agent.nodes.fetch_page", fake_fetch_page)
+
+    source = read_ranked_page(1, resource("https://a.com", "A"))
+
+    assert source.error == "TimeoutError"
     assert source.markdown == ""
 
 
@@ -394,6 +408,36 @@ def test_short_list_removes_blank_items():
     assert short_list([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
 
 
+def test_extract_notes_sorts_successful_notes_by_source_index(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+    started: list[str] = []
+    release_slow = threading.Event()
+
+    def fake_ask(schema, prompt_name, **variables):
+        started.append(variables["url"])
+        if variables["url"].endswith("/slow"):
+            assert release_slow.wait(timeout=2)
+        else:
+            release_slow.set()
+        return NotesContent(summary=variables["title"], key_points=[], steps=[], pitfalls=[])
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    result = extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [
+                fetched(2, "https://a.com/fast", "Fast", markdown="# fast"),
+                fetched(1, "https://a.com/slow", "Slow", markdown="# slow"),
+            ],
+        }
+    )["page_notes"]
+
+    assert [notes.index for notes in result] == [1, 2]
+    assert [notes.summary for notes in result] == ["Slow", "Fast"]
+    assert set(started) == {"https://a.com/fast", "https://a.com/slow"}
+
+
 def test_notes_from_page_keeps_the_source_index(fake_model):
     fake_model(NotesContent(summary="S", key_points=[], steps=[], pitfalls=[]))
 
@@ -625,7 +669,7 @@ def test_write_answer_drops_steps_without_valid_citations(fake_model):
     assert result.next_topics == ["tokio"]
 
 
-def test_write_answer_returns_no_answer_when_downgraded_guide_overview_has_no_citations(
+def test_write_answer_returns_no_answer_when_too_few_cited_steps_remain_and_overview_is_uncited(
     fake_model,
 ):
     fake_model(
@@ -645,6 +689,52 @@ def test_write_answer_returns_no_answer_when_downgraded_guide_overview_has_no_ci
         {
             "topic": "learn rust async",
             "page_notes": [page_notes(1), page_notes(3)],
+            "related_topics": ["tokio"],
+        }
+    )
+
+    assert result == {"answer": None}
+
+
+def test_write_answer_returns_no_answer_when_summary_overview_text_is_blank(fake_model):
+    fake_model(
+        Answer(
+            format="summary",
+            overview=Overview(text="   ", sources=[1]),
+            steps=[],
+            next_topics=["next"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "what is tokio",
+            "page_notes": [page_notes(1)],
+            "related_topics": ["async"],
+        }
+    )
+
+    assert result == {"answer": None}
+
+
+def test_write_answer_returns_no_answer_when_guide_overview_text_is_blank(fake_model):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="", sources=[1]),
+            steps=[
+                GuideStep(title="One", explanation="First.", try_this="", sources=[1]),
+                GuideStep(title="Two", explanation="Second.", try_this="", sources=[1]),
+                GuideStep(title="Three", explanation="Third.", try_this="", sources=[1]),
+            ],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1)],
             "related_topics": ["tokio"],
         }
     )

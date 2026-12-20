@@ -1,3 +1,4 @@
+import contextvars
 import logging
 import operator
 from collections.abc import Callable
@@ -200,9 +201,7 @@ def fetch_sources(state: State) -> dict[str, Any]:
     fetched: list[FetchedSource] = []
     done = 0
     with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
-        futures = {
-            pool.submit(read_ranked_page, index, resource): (index, resource) for index, resource in targets
-        }
+        futures = [pool.submit(read_ranked_page, index, resource) for index, resource in targets]
         for future in as_completed(futures):
             source = future.result()
             done += 1
@@ -249,7 +248,12 @@ def extract_notes(state: State) -> dict[str, Any]:
     notes: list[PageNotes] = []
     shared_errors: list[tuple[int, UserFacingError]] = []
     with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
-        futures = {pool.submit(notes_from_page, topic, source): source for source in sources}
+        # Each worker needs its own copy of the calling thread's contextvars so LangGraph's
+        # runnable config and the Langfuse callback stay attached to the model calls.
+        futures = {
+            pool.submit(contextvars.copy_context().run, notes_from_page, topic, source): source
+            for source in sources
+        }
         for future in as_completed(futures):
             try:
                 page_notes = future.result()
@@ -337,17 +341,17 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
 
     Returns:
         A cleaned answer, or None when the draft cannot be kept with real citations.
-        The overview must cite at least one real note index for both guides and
-        summaries. A guide keeps three to seven steps that each cite at least one
-        real note index. Steps with no valid citation are dropped before the
-        seven-step cap. A short guide is not rewritten as a summary, because the
-        overview was written for steps that are no longer shown.
+        The overview must have non-empty text and cite at least one real note index
+        for both guides and summaries. A guide keeps three to seven steps that each
+        cite at least one real note index. Steps with no valid citation are dropped
+        before the seven-step cap. A short guide is not rewritten as a summary,
+        because the overview was written for steps that are no longer shown.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
         sources=keep_source_indexes(draft.overview.sources, allowed),
     )
-    if not overview.sources:
+    if not overview.text or not overview.sources:
         return None
     steps: list[GuideStep] = []
     if draft.format == "guide":
@@ -371,7 +375,7 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
             return None
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
     if not next_topics:
-        next_topics = [topic for topic in related_topics if topic]
+        next_topics = [topic.strip() for topic in related_topics if topic and topic.strip()]
     return Answer(
         format=draft.format,
         overview=overview,
@@ -497,7 +501,12 @@ def read_ranked_page(index: int, resource: Resource) -> FetchedSource:
             page = fetch_page(resource.url)
     except Exception as error:
         log.warning("could not fetch %s: %s", resource.url, error)
-        return FetchedSource(index=index, url=resource.url, title=resource.title, error=str(error))
+        return FetchedSource(
+            index=index,
+            url=resource.url,
+            title=resource.title,
+            error=str(error) or type(error).__name__,
+        )
 
     if not page.done:
         return FetchedSource(

@@ -63,6 +63,13 @@ def test_empty_values_use_defaults(monkeypatch):
     assert settings.user_id == "local"
 
 
+def test_max_parallel_fetches_cannot_exceed_crawler_limit(monkeypatch):
+    monkeypatch.setenv("RESEARCH_MAX_PARALLEL_FETCHES", "6")
+
+    with pytest.raises(ValidationError, match="less than or equal to 5"):
+        Settings()
+
+
 def test_deprecated_ll_names_still_work(monkeypatch):
     monkeypatch.setenv("LL_NUM_QUERIES", "2")
     monkeypatch.setenv("LL_NUM_RELATED_TOPICS", "1")

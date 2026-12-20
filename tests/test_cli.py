@@ -95,3 +95,55 @@ def test_print_answer_shows_guide_steps(capsys):
     assert "1. Step one" in out
     assert "Try this: Try it." in out
     assert "Next topics: next" in out
+
+
+def test_print_answer_shows_summary_without_steps(capsys):
+    from ostra_agent.models import Answer, Overview
+
+    print_answer(
+        Answer(
+            format="summary",
+            overview=Overview(
+                text="Tokio is an async runtime. It schedules futures. Many servers use it.",
+                sources=[2],
+            ),
+            steps=[],
+            next_topics=["async Rust"],
+        )
+    )
+    out = capsys.readouterr().out
+    assert "Tokio is an async runtime." in out
+    assert "Sources: 2" in out
+    assert "1." not in out
+    assert "Next topics: async Rust" in out
+
+
+def test_main_prints_answer_then_links(monkeypatch, capsys):
+    from ostra_agent import graph, tracing
+    from ostra_agent.models import Answer, Overview, Resource
+
+    def fake_run(topic, max_links):
+        answer = Answer(
+            format="summary",
+            overview=Overview(text="A short summary of the topic.", sources=[1]),
+            steps=[],
+            next_topics=[],
+        )
+        resources = [
+            Resource(
+                url="https://example.com/docs",
+                title="Docs",
+                kind="documentation",
+                reason="Official",
+            )
+        ]
+        return resources, answer
+
+    monkeypatch.setattr(graph, "research_run", fake_run)
+    monkeypatch.setattr(tracing, "flush", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["ostra-agent", "what is tokio"])
+
+    assert main() == 0
+    out = capsys.readouterr().out
+    assert out.index("A short summary of the topic.") < out.index("https://example.com/docs")
+    assert "[documentation] Docs" in out

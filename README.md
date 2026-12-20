@@ -11,7 +11,10 @@ flowchart TD
     expand_topics --> plan
     plan --> search["search (one per query, in parallel)"]
     search --> rank
-    rank --> remember
+    rank --> fetch_sources
+    fetch_sources --> extract_notes
+    extract_notes --> write_answer
+    write_answer --> remember
     remember --> END([END])
 ```
 
@@ -51,10 +54,11 @@ so reading them in this order works:
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
-One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
+One request, start to finish: `cli.py` calls `research_run()` (or `api.py` calls `research_graph.stream()`), the graph
 runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, then `fetch_sources`
 (when ostra-crawler is configured), then `extract_notes`, then `write_answer` (a guide or short summary with
-citations), then `remember`, and returns a list of `Resource`.
+citations), then `remember`. The CLI prints the answer in text mode, then the ranked links. With `--json`,
+stdout stays a JSON array of resources. The Python helper `research()` still returns only the list of `Resource`.
 
 ## Setup
 
@@ -104,14 +108,14 @@ Events arrive in this order:
 | `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
 | `status` | `{"stage": "ranking"}` |
 | `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` — ranked links, sent as soon as ranking finishes |
-| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set |
+| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set and at least one page is available to read |
 | `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
 | `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
-| `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, after writing (same condition). Source indexes match the numbered links in `result` |
+| `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result` |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
 
-Clients can show the links as soon as `result` arrives. The `answer` event comes later, after reading and writing, and always before `done`.
+Clients can show the links as soon as `result` arrives. The `writing` status means notes exist and writing is in progress. The `answer` event comes later only when writing succeeded, and always before `done`.
 
 The `code` of an `error` event says what kind of problem it is, so the web page can show its own
 text in the reader's language. The `message` is the same English line the CLI prints.
@@ -209,7 +213,7 @@ a missing or invalid value stops the program with one line per problem.
 | `RESEARCH_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `RESEARCH_MAX_LINKS` | `10` | Links returned |
 | `RESEARCH_MAX_SOURCES` | `5` | Top ranked pages to read through ostra-crawler after ranking |
-| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once |
+| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once, and how many note-extraction model calls to run at once |
 | `RESEARCH_MAX_PAGE_CHARS` | `15000` | Max Markdown characters sent to the model when extracting notes from one page |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
@@ -298,7 +302,7 @@ The agent uses text prompts, each in the version labelled `production`:
 | `related-topics` | `expand_topics` | `{{topic}}`, `{{k}}` (how many topics) |
 | `plan-queries` | `plan` | `{{topic}}`, `{{k}}` (how many queries) |
 | `rank-results` | `rank` | `{{topic}}`, `{{candidates}}` (the numbered search results), `{{k}}` (how many links) |
-| `extract-notes` | `extract_notes` | `{{topic}}`, `{{title}}`, `{{url}}`, `{{markdown}}` |
+| `extract-notes` | `extract_notes` | `{{topic}}`, `{{title}}`, `{{url}}`, `{{markdown}}` (page text, may be cut short) |
 | `write-answer` | `write_answer` | `{{topic}}`, `{{notes}}` (numbered page notes) |
 
 To create them, run this once on the host. The script is not in the Docker image, so
