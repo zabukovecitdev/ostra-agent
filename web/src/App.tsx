@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUpRight, Check, CircleAlert, Search } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 
@@ -154,7 +154,9 @@ function Progress({
         </div>
       )}
 
+      {/* Remount when a run starts or finishes so expand state does not carry over. */}
       <Steps
+        key={running ? 'live' : 'done'}
         steps={state.steps}
         compact={!running}
         onSearchTopic={running ? undefined : onSearchTopic}
@@ -214,37 +216,80 @@ function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
   }
 }
 
-function Steps({
+/**
+ * Live progress stays fully open. After the run ends, the log collapses to one
+ * line so the answer sits near the search box; the user can expand it again.
+ * `defaultExpanded` is for tests; production always starts collapsed when finished.
+ */
+export function Steps({
   steps,
   compact,
   onSearchTopic,
+  defaultExpanded = false,
 }: {
   steps: Step[]
   compact: boolean
   onSearchTopic?: (topic: string) => void
+  defaultExpanded?: boolean
 }) {
+  const [expanded, setExpanded] = useState(defaultExpanded)
+  const listId = 'research-steps'
+
   if (!steps.length) return null
+
+  // Finished runs keep the list in the DOM (hidden when collapsed) so aria-controls stays valid.
+  const listOpen = !compact || expanded
+
   return (
-    <ol className={cn('mt-6 w-full space-y-2 transition-opacity duration-500', compact && 'opacity-60')}>
-      {steps.map((step) => (
-        <li key={step.id} className="fade-up text-muted-foreground text-sm">
-          <div className="flex items-center gap-3">
-            <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
-              <Check className="size-3" strokeWidth={2.5} aria-hidden />
-            </span>
-            <span className="truncate">{step.label}</span>
-            {step.detail && (
-              <span className="text-muted-foreground/70 ml-auto shrink-0 tabular-nums">{step.detail}</span>
-            )}
-          </div>
-          {step.tags && (
-            <div className="pl-8">
-              <TopicPills topics={step.tags} label={t.relatedTopicsLabel} onSearchTopic={onSearchTopic} />
+    <div className="mt-6 w-full">
+      {compact && (
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full items-center gap-3 rounded-lg py-1 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
+            <Check className="size-3" strokeWidth={2.5} aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1 truncate">{t.completedSteps(steps.length)}</span>
+          <span className="sr-only">{expanded ? t.collapseSteps : t.expandSteps}</span>
+          <ChevronDown
+            aria-hidden
+            className={cn('size-4 shrink-0 transition-transform duration-200', expanded && 'rotate-180')}
+          />
+        </button>
+      )}
+
+      <ol
+        id={listId}
+        hidden={!listOpen}
+        className={cn(
+          'w-full space-y-2 transition-opacity duration-500',
+          compact ? 'mt-3 opacity-60' : 'opacity-100',
+        )}
+      >
+        {steps.map((step) => (
+          <li key={step.id} className="fade-up text-muted-foreground text-sm">
+            <div className="flex items-center gap-3">
+              <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
+                <Check className="size-3" strokeWidth={2.5} aria-hidden />
+              </span>
+              <span className="truncate">{step.label}</span>
+              {step.detail && (
+                <span className="text-muted-foreground/70 ml-auto shrink-0 tabular-nums">{step.detail}</span>
+              )}
             </div>
-          )}
-        </li>
-      ))}
-    </ol>
+            {step.tags && (
+              <div className="pl-8">
+                <TopicPills topics={step.tags} label={t.relatedTopicsLabel} onSearchTopic={onSearchTopic} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }
 
