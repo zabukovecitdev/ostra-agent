@@ -100,7 +100,7 @@ Events arrive in this order:
 | `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
 | `status` | `{"stage": "ranking"}` |
 | `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` |
-| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set |
+| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set and at least one non-video page is available to read |
 | `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
@@ -201,7 +201,7 @@ a missing or invalid value stops the program with one line per problem.
 | `RESEARCH_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `RESEARCH_MAX_LINKS` | `10` | Links returned |
 | `RESEARCH_MAX_SOURCES` | `5` | Top ranked pages to read through ostra-crawler after ranking |
-| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once, and how many note-extraction model calls to run at once |
+| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once, and how many note-extraction model calls to run at once (maximum 5; ostra-crawler allows 5 active crawls per client) |
 | `RESEARCH_MAX_PAGE_CHARS` | `15000` | Max Markdown characters sent to the model when extracting notes from one page |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
