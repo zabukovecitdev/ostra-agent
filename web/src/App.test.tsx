@@ -101,19 +101,30 @@ describe('App static markup', () => {
     expect(html).toContain(`>${t.sourcesLabel}</h2>`)
   })
 
-  it('disables next-topic controls while a run is still open', () => {
+  it('keeps related-topic text non-clickable and disables next-topic pills while a run is open', () => {
     mockState({
       phase: 'running',
       topic: 'rust async',
       stage: 'writing',
       done: 0,
       total: 0,
-      steps: [],
+      steps: [
+        {
+          id: 'topics',
+          label: 'Found 1 related topic',
+          tags: ['Pinning in Rust'],
+        },
+      ],
       resources: [resource],
       answer: summary,
     })
     const html = renderApp()
+    // Steps related topics get no onSearchTopic while running, so they stay plain text.
+    expect(html).toContain('Pinning in Rust')
+    expect(html).not.toContain(`aria-label="${t.searchTopic('Pinning in Rust')}"`)
+    // Answer next topics stay buttons but are disabled while running.
     expect(html).toMatch(/disabled[^>]*>Futures</)
+    expect(html).toContain(`aria-label="${t.searchTopic('Futures')}"`)
   })
 
   it('renders links only when there is no answer', () => {
