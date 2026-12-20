@@ -27,10 +27,14 @@ flowchart TD
    (DuckDuckGo-style metasearch, no API key). See [Search](#search).
 4. **rank**: results are de-duplicated, then the model picks the best ones *by index*,
    so it can only return URLs that the search actually found.
-5. **fetch_sources** / **extract_notes** / **write_answer** (when ostra-crawler is set): read the top pages,
-   turn each into short notes, then write one guide or short summary that cites those notes by index.
-   Learning or how-to topics get a step-by-step guide; short what-is topics get a summary.
-6. **remember**: the run (topic, related topics, resources) is saved as a memory of the user in `USER_ID`.
+5. **fetch_sources**: when ostra-crawler is configured, the agent reads the top ranked pages as Markdown.
+   Videos are skipped. When the crawler URL is unset, this step does nothing. See
+   [Reading pages with ostra-crawler](#reading-pages-with-ostra-crawler).
+6. **extract_notes**: for each fetched page that has text, the model writes short notes (summary, key points,
+   steps, pitfalls). Pages that failed to load are skipped.
+7. **write_answer**: when notes exist, the model writes one guide or short summary that cites those notes by
+   index. Learning or how-to topics get a step-by-step guide; short what-is topics get a summary.
+8. **remember**: the run (topic, related topics, resources) is saved as a memory of the user in `USER_ID`.
    See [Memory](#memory).
 
 ## How the code fits together
@@ -332,7 +336,6 @@ the copy it already has.
 
 Every run of the agent is a trace: the `expand_topics`, `plan`, `search`, `rank`, `fetch_sources`, `extract_notes`,
 `write_answer` and `remember` steps, and each model call with its prompt, answer, token counts and timing.
-
 `tracing.run_config(run_id)` creates the Langfuse client from the settings and returns the
 `CallbackHandler`, the run name `research`, and metadata with the session id and the `ostra-agent` tag. `research()` and the API pass it to
 `research_graph.invoke()` / `research_graph.stream()` as `config=`, and LangGraph hands the handler to every step
