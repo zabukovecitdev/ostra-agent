@@ -38,3 +38,18 @@ class Selection(BaseModel):
     """The model's answer for the rank step: the candidates it picked, best first."""
 
     picks: list[Pick]
+
+
+class FetchedSource(BaseModel):
+    """One ranked page read as Markdown through ostra-crawler.
+
+    `index` is the 1-based position of the resource in the ranked list, so later steps can
+    cite the same number the user sees in the link list. When the crawl fails, `error` is set
+    and `markdown` is empty.
+    """
+
+    index: int
+    url: str
+    title: str
+    markdown: str = ""
+    error: str = ""

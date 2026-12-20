@@ -42,14 +42,15 @@ so reading them in this order works:
 | `llm.py` | The chat model behind the AI gateway, `ask()`: fill a Langfuse prompt, send it, get an answer in a pydantic shape, retry invalid output, and `call_gateway()`: the circuit breaker |
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
-| `models.py` | The pydantic shapes: `Resource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `remember`, and the rank helpers `dedupe()` and `to_resources()` |
+| `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
+| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `remember`, and the rank helpers `dedupe()` and `to_resources()` |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph` and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
 
 One request, start to finish: `cli.py` calls `research()` (or `api.py` calls `research_graph.stream()`), the graph
-runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, then `remember`, and returns a list of `Resource`.
+runs `expand_topics`, then `plan`, then one `run_search` per query in parallel, then `rank`, then `fetch_sources`
+(when ostra-crawler is configured), then `remember`, and returns a list of `Resource`.
 
 ## Setup
 
@@ -99,6 +100,8 @@ Events arrive in this order:
 | `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
 | `status` | `{"stage": "ranking"}` |
 | `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` |
+| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set |
+| `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
 
@@ -197,6 +200,8 @@ a missing or invalid value stops the program with one line per problem.
 | `RESEARCH_NUM_RELATED_TOPICS` | `3` | Related topics the model suggests; each is searched too (`0` turns this off) |
 | `RESEARCH_RESULTS_PER_QUERY` | `8` | Results fetched per query |
 | `RESEARCH_MAX_LINKS` | `10` | Links returned |
+| `RESEARCH_MAX_SOURCES` | `5` | Top ranked pages to read through ostra-crawler after ranking |
+| `RESEARCH_MAX_PARALLEL_FETCHES` | `3` | How many of those pages to fetch at once |
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |

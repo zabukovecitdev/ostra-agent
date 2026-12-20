@@ -14,6 +14,7 @@ from ostra_agent.nodes import (
     SearchTask,
     State,
     expand_topics,
+    fetch_sources,
     plan,
     rank,
     remember,
@@ -59,7 +60,8 @@ def build_research_agent(
     """Connects the steps from nodes.py into the research graph.
 
     The steps run in this order: expand_topics, plan, search (one per query, in parallel), rank,
-    remember. The rank step waits until every search finishes.
+    fetch_sources, remember. The rank step waits until every search finishes. fetch_sources is a
+    no-op when ostra-crawler is not configured.
 
     Args:
         checkpointer: Keeps the state of each run, by thread id.
@@ -73,12 +75,14 @@ def build_research_agent(
     builder.add_node("plan", plan)
     builder.add_node("search", run_search, input_schema=SearchTask)
     builder.add_node("rank", rank)
+    builder.add_node("fetch_sources", fetch_sources)
     builder.add_node("remember", remember)
     builder.add_edge(START, "expand_topics")
     builder.add_edge("expand_topics", "plan")
     builder.add_conditional_edges("plan", send_to_search, ["search"])
     builder.add_edge("search", "rank")
-    builder.add_edge("rank", "remember")
+    builder.add_edge("rank", "fetch_sources")
+    builder.add_edge("fetch_sources", "remember")
     builder.add_edge("remember", END)
     return builder.compile(checkpointer=checkpointer, store=store)
 

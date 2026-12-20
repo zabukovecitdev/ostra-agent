@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 from ostra_agent import llm, nodes
 from ostra_agent.api import app
+from ostra_agent.config import settings
+from ostra_agent.crawler import Page
 from ostra_agent.errors import UserFacingError
 from ostra_agent.models import Pick, RelatedTopics, SearchPlan, Selection
 from ostra_agent.search import SearchHit
@@ -45,7 +47,9 @@ def fake_agent(monkeypatch):
     monkeypatch.setattr(nodes, "search_web", fake_search_web)
 
 
-def test_stream_reports_progress_and_ends_with_results(fake_agent):
+def test_stream_reports_progress_and_ends_with_results(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", None)
+
     with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/event-stream")
@@ -69,6 +73,50 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent):
     assert [data["done"] for data in searches] == [1, 2, 3, 4]
     assert all(data["total"] == 4 for data in searches)
     assert len(events[-2][1]["resources"]) == 2
+    assert "read" not in types
+
+
+def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+    monkeypatch.setattr(settings, "max_sources", 2)
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_fetch_page(url):
+        if "tutorial" in url:
+            raise RuntimeError("timeout")
+        return Page(url=url, done=True, status="completed", markdown="# ok")
+
+    monkeypatch.setattr(nodes, "fetch_page", fake_fetch_page)
+
+    with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
+        events = parse_sse(response.read().decode())
+
+    types = [event for event, _ in events]
+    assert types[0] == "status"
+    assert "result" in types
+    assert "read" in types
+    assert types.index("result") < types.index("read")
+    assert types.index("read") < types.index("done")
+    assert [data["stage"] for event, data in events if event == "status"] == [
+        "exploring",
+        "planning",
+        "searching",
+        "ranking",
+        "reading",
+    ]
+    result = next(data for event, data in events if event == "result")
+    assert len(result["resources"]) == 2
+    status_reading_at = next(
+        i for i, (event, data) in enumerate(events) if event == "status" and data.get("stage") == "reading"
+    )
+    assert types.index("result") < status_reading_at
+    reads = [data for event, data in events if event == "read"]
+    assert len(reads) == 2
+    assert {data["total"] for data in reads} == {2}
+    assert sorted(data["done"] for data in reads) == [1, 2]
+    assert sum(1 for data in reads if data["ok"]) == 1
+    assert sum(1 for data in reads if not data["ok"]) == 1
+    assert events[-1] == ("done", {})
 
 
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):

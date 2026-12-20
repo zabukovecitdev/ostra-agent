@@ -1,18 +1,22 @@
 import logging
 import operator
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from typing import Annotated, Any, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.config import get_stream_writer
 from langgraph.store.base import BaseStore
 from langgraph.types import Send
 
 from ostra_agent.config import settings
+from ostra_agent.crawler import fetch_page
 from ostra_agent.llm import BAD_ANSWER_ERRORS, ask
 from ostra_agent.memory import research_namespace
-from ostra_agent.models import RelatedTopics, Resource, SearchPlan, Selection
+from ostra_agent.models import FetchedSource, RelatedTopics, Resource, SearchPlan, Selection
 from ostra_agent.prompts import PLAN_PROMPT_NAME, RANK_PROMPT_NAME, RELATED_TOPICS_PROMPT_NAME
 from ostra_agent.search import SearchHit, search_web
 
@@ -40,6 +44,7 @@ class State(TypedDict):
     hits: Annotated[list[SearchHit], operator.add]
     searched: Annotated[list[str], operator.add]
     resources: list[Resource]
+    fetched_sources: list[FetchedSource]
 
 
 class SearchTask(TypedDict):
@@ -146,6 +151,118 @@ def rank(state: State) -> dict[str, Any]:
     candidates = format_candidates(hits)
     selection = ask(Selection, RANK_PROMPT_NAME, topic=state["topic"], candidates=candidates, k=max_links)
     return {"resources": to_resources(hits, selection, max_links)}
+
+
+def fetch_sources(state: State) -> dict[str, Any]:
+    """Reads the top ranked pages as Markdown through ostra-crawler.
+
+    Skips videos and pages beyond `RESEARCH_MAX_SOURCES`. When `OSTRA_CRAWLER_MCP_URL` is unset,
+    returns no sources so the run keeps today's behaviour. A failed or slow page is recorded with
+    an error and does not stop the others. Progress is streamed as custom `read` events.
+
+    Args:
+        state: The graph state. The step reads `resources`.
+
+    Returns:
+        The update for `fetched_sources`: one entry per attempted page, ordered by source index.
+    """
+    if not settings.ostra_crawler_mcp_url:
+        return {"fetched_sources": []}
+
+    targets = pages_to_fetch(state.get("resources", []), settings.max_sources)
+    if not targets:
+        return {"fetched_sources": []}
+
+    writer = progress_writer()
+    total = len(targets)
+    fetched: list[FetchedSource] = []
+    done = 0
+    with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
+        futures = {
+            pool.submit(read_ranked_page, index, resource): (index, resource) for index, resource in targets
+        }
+        for future in as_completed(futures):
+            source = future.result()
+            done += 1
+            writer(
+                {
+                    "event": "read",
+                    "url": source.url,
+                    "ok": not source.error,
+                    "done": done,
+                    "total": total,
+                }
+            )
+            fetched.append(source)
+    fetched.sort(key=lambda source: source.index)
+    return {"fetched_sources": fetched}
+
+
+def progress_writer() -> Callable[[dict[str, Any]], None]:
+    """Returns the LangGraph stream writer, or a no-op outside a graph run.
+
+    Returns:
+        A callable that accepts one custom stream payload.
+    """
+    try:
+        return get_stream_writer()
+    except RuntimeError:
+        return lambda _payload: None
+
+
+def pages_to_fetch(resources: list[Resource], max_sources: int) -> list[tuple[int, Resource]]:
+    """Picks the top ranked pages to read, skipping videos.
+
+    Args:
+        resources: The ranked resources, best first.
+        max_sources: How many pages to read at most.
+
+    Returns:
+        Pairs of (1-based ranked index, resource), in ranked order, up to `max_sources`.
+    """
+    targets: list[tuple[int, Resource]] = []
+    for position, resource in enumerate(resources, start=1):
+        if resource.kind == "video":
+            continue
+        targets.append((position, resource))
+        if len(targets) >= max_sources:
+            break
+    return targets
+
+
+def read_ranked_page(index: int, resource: Resource) -> FetchedSource:
+    """Fetches one ranked page, retrying once when the crawler is not done yet.
+
+    Args:
+        index: The 1-based position of the resource in the ranked list.
+        resource: The ranked resource to read.
+
+    Returns:
+        The fetched source. On failure, `error` is set and `markdown` is empty.
+    """
+    try:
+        page = fetch_page(resource.url)
+        if not page.done:
+            page = fetch_page(resource.url)
+    except Exception as error:
+        log.warning("could not fetch %s: %s", resource.url, error)
+        return FetchedSource(index=index, url=resource.url, title=resource.title, error=str(error))
+
+    if not page.done:
+        return FetchedSource(
+            index=index,
+            url=resource.url,
+            title=resource.title,
+            error="Page was not ready in time",
+        )
+    if page.status == "failed" or page.error:
+        return FetchedSource(
+            index=index,
+            url=resource.url,
+            title=resource.title,
+            error=page.error or "Fetch failed",
+        )
+    return FetchedSource(index=index, url=resource.url, title=resource.title, markdown=page.markdown)
 
 
 def remember(state: State, config: RunnableConfig, *, store: BaseStore) -> dict[str, Any]:
