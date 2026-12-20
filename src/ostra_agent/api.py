@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from ostra_agent.config import settings
 from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
 from ostra_agent.graph import new_run_config, research_graph
-from ostra_agent.nodes import ResearchInput
+from ostra_agent.nodes import ResearchInput, pages_to_fetch
 
 log = logging.getLogger(__name__)
 
@@ -157,9 +157,9 @@ def step_events(step: str, output: dict[str, Any], progress: dict[str, int]) -> 
         if progress["done"] == progress["total"]:
             yield sse("status", {"stage": "ranking"})
     elif step == "rank":
-        resources = [resource.model_dump() for resource in output["resources"]]
-        yield sse("result", {"resources": resources})
-        if settings.ostra_crawler_mcp_url:
+        resources = output["resources"]
+        yield sse("result", {"resources": [resource.model_dump() for resource in resources]})
+        if settings.ostra_crawler_mcp_url and pages_to_fetch(resources, settings.max_sources):
             yield sse("status", {"stage": "reading"})
     elif step in ("extract_notes", "write_answer"):
         yield from answer_stage_events(step, output)

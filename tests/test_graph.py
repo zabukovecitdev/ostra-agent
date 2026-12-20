@@ -52,6 +52,7 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
         calls["searched"].append(query)
         return results.get(query, [])[:max_results]
 
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", None)
     monkeypatch.setattr(nodes, "ask", fake_ask)
     monkeypatch.setattr(nodes, "search_web", fake_search_web)
     return calls
@@ -181,7 +182,6 @@ def test_saves_each_run_as_a_memory_of_the_user(monkeypatch):
 
 
 def test_fetches_pages_then_extracts_notes_with_crawler_configured(monkeypatch):
-    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 2)
     monkeypatch.setattr(settings, "max_parallel_fetches", 2)
     note_urls: list[str] = []
@@ -200,6 +200,8 @@ def test_fetches_pages_then_extracts_notes_with_crawler_configured(monkeypatch):
         Pick(index=1, kind="tutorial", reason="Hands on"),
     ]
     fake_agent(monkeypatch, [], results, picks)
+    # fake_agent clears the crawler URL; turn fetching back on for this path.
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     working_ask = nodes.ask  # type: ignore[attr-defined]
 
     def ask_and_record(schema, prompt_name, **variables):

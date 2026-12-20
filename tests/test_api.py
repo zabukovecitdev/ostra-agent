@@ -166,6 +166,32 @@ def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkey
     assert events[-1] == ("done", {})
 
 
+def test_stream_skips_reading_status_when_rank_returns_only_videos(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+
+    def fake_ask(schema, prompt_name, **variables):
+        if schema is RelatedTopics:
+            return RelatedTopics(topics=["tokio"])
+        if schema is SearchPlan:
+            return SearchPlan(queries=["a tutorial", "b docs"])
+        return Selection(picks=[Pick(index=i, kind="video", reason="watch") for i in range(4)])
+
+    monkeypatch.setattr(nodes, "ask", fake_ask)
+    monkeypatch.setattr(nodes, "fetch_page", lambda url: Page(url=url, done=True, markdown="# no"))
+
+    with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
+        events = parse_sse(response.read().decode())
+
+    assert [data["stage"] for event, data in events if event == "status"] == [
+        "exploring",
+        "planning",
+        "searching",
+        "ranking",
+    ]
+    assert "read" not in [event for event, _ in events]
+    assert len(next(data for event, data in events if event == "result")["resources"]) == 2
+
+
 def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
     def broken_model(schema, prompt_name, **variables):
         raise ConnectionError("gateway unreachable")
