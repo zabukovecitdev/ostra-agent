@@ -442,7 +442,6 @@ describe('citation click opens hidden sources', () => {
   })
 })
 
-<<<<<<< HEAD
 describe('Progress remount on search', () => {
   beforeEach(() => {
     useResearchMock.mockReset()
@@ -558,8 +557,10 @@ describe('GuideStepCard', () => {
     expect(html).toContain(t.tryThisLabel)
     expect(html).toContain('Write a small async fn.')
     expect(html).toContain('bg-practice')
+    expect(html).toContain('border-practice-border')
+    expect(html).toContain('border-l-practice-accent')
     expect(html).toContain('border-l-4')
-    expect(html).toContain('rounded-[12px]')
+    expect(html).toMatch(/bg-practice[^"]*rounded-\[12px\]/)
     expect(html).toContain(`>${t.sourcesLabel}:</span>`)
     expect(html).toContain(`aria-label="${t.citationLabel(2)}"`)
     expect(html).toContain('border-t-brand')

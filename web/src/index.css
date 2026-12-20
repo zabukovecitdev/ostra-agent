@@ -32,7 +32,7 @@
   --brand-highlight: color-mix(in srgb, #4f46e5 10%, white);
   /* Practice-task (try this) panel. */
   --practice: #fff7e8;
-  --practice-border: #f0d9a8;
+  --practice-border: #f6dfb0;
   --practice-accent: #e39a1c;
   --practice-foreground: #8a5a1a;
 }
