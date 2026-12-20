@@ -149,6 +149,18 @@ def test_read_ranked_page_retries_once_then_keeps_a_failed_status(monkeypatch):
     assert source.markdown == ""
 
 
+def test_read_ranked_page_uses_fallback_when_exception_message_is_empty(monkeypatch):
+    def fake_fetch_page(url):
+        raise TimeoutError()
+
+    monkeypatch.setattr("ostra_agent.nodes.fetch_page", fake_fetch_page)
+
+    source = read_ranked_page(1, resource("https://a.com", "A"))
+
+    assert source.error == "TimeoutError"
+    assert source.markdown == ""
+
+
 def fetched(index, url="https://a.com", title="A", markdown="# body", error=""):
     return FetchedSource(index=index, url=url, title=title, markdown=markdown, error=error)
 
