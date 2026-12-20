@@ -278,6 +278,83 @@ def test_extract_notes_raises_when_every_page_hits_a_gateway_error(monkeypatch):
     assert failure.value.code == "langfuse_prompt_missing"
 
 
+def test_extract_notes_returns_empty_when_every_page_is_skipped():
+    assert extract_notes(
+        {
+            "topic": "x",
+            "fetched_sources": [
+                fetched(1, "https://a.com/bad", "Bad", markdown="", error="crawl down"),
+                fetched(2, "https://a.com/blank", "Blank", markdown="   "),
+            ],
+        }
+    ) == {"page_notes": []}
+
+
+def test_extract_notes_raises_when_the_only_page_hits_a_gateway_error(monkeypatch):
+    def fake_ask(schema, prompt_name, **variables):
+        raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="AI gateway unavailable") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [fetched(1, "https://a.com/only", "Only", markdown="# only")],
+            }
+        )
+
+    assert failure.value.code == "gateway_paused"
+
+
+def test_extract_notes_raises_user_facing_error_among_mixed_failures(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_ask(schema, prompt_name, **variables):
+        if variables["url"].endswith("/bad"):
+            raise ValueError("Invalid json output")
+        raise UserFacingError("Langfuse rejected the API keys", "langfuse_auth")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="Langfuse rejected") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [
+                    fetched(1, "https://a.com/bad", "Bad", markdown="# bad"),
+                    fetched(2, "https://a.com/auth", "Auth", markdown="# auth"),
+                ],
+            }
+        )
+
+    assert failure.value.code == "langfuse_auth"
+
+
+def test_extract_notes_raises_user_facing_error_from_lowest_source_index(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_ask(schema, prompt_name, **variables):
+        if variables["url"].endswith("/high"):
+            raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+        raise UserFacingError("Langfuse has no prompt 'extract-notes'", "langfuse_prompt_missing")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="extract-notes") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [
+                    fetched(3, "https://a.com/high", "High", markdown="# high"),
+                    fetched(1, "https://a.com/low", "Low", markdown="# low"),
+                ],
+            }
+        )
+
+    assert failure.value.code == "langfuse_prompt_missing"
+
+
 def test_extract_notes_trims_lists_longer_than_five(fake_model):
     fake_model(
         NotesContent(
