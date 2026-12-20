@@ -30,8 +30,9 @@ def research_stream(
     """Streams the progress of one research run as Server-Sent Events.
 
     The events arrive in this order: status, topics, status, plan, status, one search event
-    per query, status, result, then when ostra-crawler is set a reading status and one read
-    event per page, then when notes exist a writing status and an answer event, then done.
+    per query, status, result, then when ostra-crawler is set and at least one page will be
+    read a reading status and one read event per page, then when notes exist a writing status
+    and an answer event, then done.
     An error event replaces the rest when a step fails. The done event is always last.
     The response headers stop proxies from holding the events back.
 

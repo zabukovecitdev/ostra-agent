@@ -108,7 +108,7 @@ Events arrive in this order:
 | `search` | `{"query": "...", "hits": 8, "done": 1, "total": 5}`, one per query as each finishes |
 | `status` | `{"stage": "ranking"}` |
 | `result` | `{"resources": [{"url", "title", "kind", "reason"}, ...]}` — ranked links, sent as soon as ranking finishes |
-| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set |
+| `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set and at least one page is available to read |
 | `read` | `{"url": "...", "ok": true, "done": 1, "total": 3}`, one per page as each finishes (same condition) |
 | `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
 | `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result` |
