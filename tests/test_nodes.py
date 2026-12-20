@@ -1,3 +1,5 @@
+import pytest
+
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
 from ostra_agent.errors import UserFacingError
@@ -25,6 +27,7 @@ from ostra_agent.nodes import (
     plan,
     rank,
     read_ranked_page,
+    short_list,
     write_answer,
 )
 from ostra_agent.search import SearchHit
@@ -265,6 +268,28 @@ def test_extract_notes_drops_a_page_when_gateway_fails(monkeypatch):
     assert result[0].summary == "kept"
 
 
+def test_extract_notes_raises_when_every_page_hits_a_gateway_error(monkeypatch):
+    monkeypatch.setattr(settings, "max_parallel_fetches", 2)
+
+    def fake_ask(schema, prompt_name, **variables):
+        raise UserFacingError("Langfuse has no prompt 'extract-notes'", "langfuse_prompt_missing")
+
+    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+
+    with pytest.raises(UserFacingError, match="extract-notes") as failure:
+        extract_notes(
+            {
+                "topic": "x",
+                "fetched_sources": [
+                    fetched(1, "https://a.com/one", "One", markdown="# one"),
+                    fetched(2, "https://a.com/two", "Two", markdown="# two"),
+                ],
+            }
+        )
+
+    assert failure.value.code == "langfuse_prompt_missing"
+
+
 def test_extract_notes_trims_lists_longer_than_five(fake_model):
     fake_model(
         NotesContent(
@@ -286,6 +311,10 @@ def test_extract_notes_trims_lists_longer_than_five(fake_model):
     assert result[0].key_points == ["a", "b", "c", "d", "e"]
     assert result[0].steps == ["1", "2", "3", "4", "5"]
     assert result[0].pitfalls == ["p1", "p2", "p3", "p4", "p5"]
+
+
+def test_short_list_removes_blank_items():
+    assert short_list([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
 
 
 def test_notes_from_page_keeps_the_source_index(fake_model):
