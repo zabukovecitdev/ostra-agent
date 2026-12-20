@@ -30,6 +30,11 @@
   --brand-soft: color-mix(in srgb, #4f46e5 12%, white);
   --brand-soft-foreground: #4f46e5;
   --brand-highlight: color-mix(in srgb, #4f46e5 10%, white);
+  /* Practice-task (try this) panel. */
+  --practice: #fff7e8;
+  --practice-border: #f0d9a8;
+  --practice-accent: #e8c47a;
+  --practice-foreground: #8a5a1a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -56,6 +61,10 @@
     --brand-soft: color-mix(in srgb, #818cf8 22%, transparent);
     --brand-soft-foreground: #c7d2fe;
     --brand-highlight: color-mix(in srgb, #818cf8 18%, transparent);
+    --practice: color-mix(in srgb, #fbbf24 14%, transparent);
+    --practice-border: color-mix(in srgb, #fbbf24 35%, transparent);
+    --practice-accent: #fbbf24;
+    --practice-foreground: #fcd34d;
   }
 }
 
@@ -88,6 +97,10 @@
   --color-brand-soft: var(--brand-soft);
   --color-brand-soft-foreground: var(--brand-soft-foreground);
   --color-brand-highlight: var(--brand-highlight);
+  --color-practice: var(--practice);
+  --color-practice-border: var(--practice-border);
+  --color-practice-accent: var(--practice-accent);
+  --color-practice-foreground: var(--practice-foreground);
 }
 
 @layer base {

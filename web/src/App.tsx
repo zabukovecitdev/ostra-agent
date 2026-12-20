@@ -77,7 +77,7 @@ export default function App() {
         style={{ height: idle ? '30vh' : '10vh' }}
       />
 
-      <div className="mx-auto flex w-full max-w-xl flex-col items-center">
+      <div className="mx-auto flex w-full max-w-[45rem] flex-col items-center">
         <form onSubmit={submit} className="fade-up flex w-full flex-col items-center">
           <label htmlFor="topic" className="sr-only">
             {t.topicLabel}
@@ -340,37 +340,26 @@ function AnswerView({
   onSearchTopic: (topic: string) => void
   searchDisabled: boolean
 }) {
+  const showGuide = answer.format === 'guide' && answer.steps.length > 0
+
   return (
     <article className="fade-up mt-10 w-full space-y-6">
-      <p className="text-foreground text-base leading-relaxed text-pretty">
-        {answer.overview.text}
-        <Citations sources={answer.overview.sources} sourceCount={sourceCount} onCite={onCite} />
-      </p>
-
-      {answer.format === 'guide' && answer.steps.length > 0 && (
-        <ol className="space-y-5">
-          {answer.steps.map((step, i) => (
-            <li key={`${step.title}-${i}`} className="space-y-1.5">
-              <p className="text-foreground font-medium">
-                <span className="text-muted-foreground mr-2 tabular-nums">{i + 1}.</span>
-                {step.title}
-              </p>
-              <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
-                {step.explanation}
-                {!step.try_this && (
-                  <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} />
-                )}
-              </p>
-              {step.try_this && (
-                <p className="text-muted-foreground text-sm">
-                  <span className="text-foreground/80 font-medium">{t.tryThisLabel}: </span>
-                  {step.try_this}
-                  <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} />
-                </p>
-              )}
-            </li>
-          ))}
-        </ol>
+      {showGuide ? (
+        <>
+          <p className="text-foreground text-base leading-relaxed text-pretty">
+            {answer.overview.text}
+            <Citations sources={answer.overview.sources} sourceCount={sourceCount} onCite={onCite} />
+          </p>
+          <ol className="space-y-4">
+            {answer.steps.map((step, i) => (
+              <li key={`${step.title}-${i}`}>
+                <GuideStepCard step={step} index={i + 1} sourceCount={sourceCount} onCite={onCite} />
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <SummaryCard text={answer.overview.text} sources={answer.overview.sources} sourceCount={sourceCount} onCite={onCite} />
       )}
 
       {answer.next_topics.length > 0 && (
@@ -379,9 +368,79 @@ function AnswerView({
           label={t.nextTopicsLabel}
           onSearchTopic={onSearchTopic}
           disabled={searchDisabled}
+          heading
+          variant="brand"
         />
       )}
     </article>
+  )
+}
+
+/** White card with an indigo top edge for a short summary answer. */
+function SummaryCard({
+  text,
+  sources,
+  sourceCount,
+  onCite,
+}: {
+  text: string
+  sources: number[]
+  sourceCount: number
+  onCite: (index: number) => void
+}) {
+  return (
+    <div className="border-border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] rounded-xl border border-t-[3px] border-t-[var(--brand)] px-5 py-5">
+      <p className="text-foreground text-base leading-relaxed text-pretty">
+        {text}
+        <Citations sources={sources} sourceCount={sourceCount} onCite={onCite} />
+      </p>
+    </div>
+  )
+}
+
+/** One guide step as a coloured card: badge, title, practice box, and source pills. */
+export function GuideStepCard({
+  step,
+  index,
+  sourceCount,
+  onCite,
+}: {
+  step: Answer['steps'][number]
+  index: number
+  sourceCount: number
+  onCite: (index: number) => void
+}) {
+  const stepSources = step.sources.filter((n) => n >= 1 && n <= sourceCount)
+
+  return (
+    <div className="border-border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] rounded-xl border border-t-[3px] border-t-[var(--brand)] px-5 py-5">
+      <div className="flex items-start gap-3">
+        <span
+          className="bg-brand text-brand-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
+          aria-hidden
+        >
+          {index}
+        </span>
+        <div className="min-w-0 flex-1 space-y-3">
+          <h3 className="text-foreground text-lg leading-snug font-semibold">{step.title}</h3>
+          <p className="text-foreground/85 text-sm leading-relaxed text-pretty">{step.explanation}</p>
+          {step.try_this && (
+            <div className="bg-practice border-practice-border border-l-practice-accent rounded-lg border border-l-[3px] px-3.5 py-3">
+              <p className="text-practice-foreground mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
+                {t.tryThisLabel}
+              </p>
+              <p className="text-foreground/80 text-sm leading-relaxed text-pretty">{step.try_this}</p>
+            </div>
+          )}
+          {stepSources.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-muted-foreground text-sm">{t.sourcesLabel}:</span>
+              <Citations sources={step.sources} sourceCount={sourceCount} onCite={onCite} className="ml-0" />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -390,15 +449,17 @@ export function Citations({
   sources,
   sourceCount,
   onCite,
+  className,
 }: {
   sources: number[]
   sourceCount: number
   onCite: (index: number) => void
+  className?: string
 }) {
   const visible = sources.filter((index) => index >= 1 && index <= sourceCount)
   if (!visible.length) return null
   return (
-    <span className="ml-1.5 inline-flex flex-wrap items-baseline gap-1 align-baseline">
+    <span className={cn('ml-1.5 inline-flex flex-wrap items-baseline gap-1 align-baseline', className)}>
       {visible.map((index) => (
         <button
           key={index}
@@ -419,34 +480,49 @@ function TopicPills({
   label,
   onSearchTopic,
   disabled = false,
+  heading = false,
+  variant = 'default',
 }: {
   topics: string[]
   label: string
   onSearchTopic?: (topic: string) => void
   disabled?: boolean
+  heading?: boolean
+  variant?: 'default' | 'brand'
 }) {
+  const pillClass =
+    variant === 'brand'
+      ? 'bg-brand-soft text-brand-soft-foreground hover:bg-brand hover:text-brand-foreground focus-visible:ring-brand'
+      : 'bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring'
+
   return (
-    <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-0" aria-label={label}>
-      {topics.map((topic) => (
-        <li key={topic}>
-          {onSearchTopic ? (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => onSearchTopic(topic)}
-              className="bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring rounded-full px-2.5 py-0.5 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
-              aria-label={t.searchTopic(topic)}
-            >
-              {topic}
-            </button>
-          ) : (
-            <span className="bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 text-xs">
-              {topic}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
+    <div className={cn(heading && 'space-y-2')}>
+      {heading && (
+        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{label}</p>
+      )}
+      <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-0" aria-label={label}>
+        {topics.map((topic) => (
+          <li key={topic}>
+            {onSearchTopic ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onSearchTopic(topic)}
+                className={cn(
+                  'rounded-full px-2.5 py-0.5 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60',
+                  pillClass,
+                )}
+                aria-label={t.searchTopic(topic)}
+              >
+                {topic}
+              </button>
+            ) : (
+              <span className={cn('rounded-full px-2.5 py-0.5 text-xs', pillClass)}>{topic}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

@@ -17,7 +17,7 @@ vi.mock('@/lib/research', async () => {
   }
 })
 
-import App, { Results, SOURCE_PREVIEW_COUNT, Steps, sourcesExpandedForCite } from './App'
+import App, { GuideStepCard, Results, SOURCE_PREVIEW_COUNT, Steps, sourcesExpandedForCite } from './App'
 
 afterEach(() => {
   cleanup()
@@ -117,9 +117,10 @@ describe('App static markup', () => {
     expect(h2).toBeGreaterThan(h1)
     expect(html).toContain(`>${t.pageTitle}</h1>`)
     expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
-    expect(html).not.toMatch(/<h3/)
     expect(html).toContain('Learn basics')
     expect(html).toContain('Start here.')
+    expect(html).toContain(`>${t.sourcesLabel}:</span>`)
+    expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
     // Inline citation pills show the number only; out-of-range indexes stay hidden.
     expect(html).toContain(`aria-label="${t.citationLabel(1)}"`)
     expect(html).toMatch(new RegExp(`aria-label="${t.citationLabel(1)}"[^>]*>1<`))
@@ -140,7 +141,9 @@ describe('App static markup', () => {
     expect(html).toContain('Tokio is an async runtime.')
     expect(html).not.toContain('Learn basics')
     expect(html).toContain('Futures')
+    expect(html).toContain(`>${t.nextTopicsLabel}</p>`)
     expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
+    expect(html).toContain('border-t-[var(--brand)]')
   })
 
   it('keeps related-topic text non-clickable and disables next-topic pills while a run is open', () => {
@@ -416,6 +419,7 @@ describe('citation click opens hidden sources', () => {
   })
 })
 
+<<<<<<< HEAD
 describe('Progress remount on search', () => {
   beforeEach(() => {
     useResearchMock.mockReset()
@@ -507,5 +511,50 @@ describe('Progress remount on search', () => {
 
     expect(document.getElementById('source-8')).toBeNull()
     expect(screen.getByRole('button', { name: t.showAllSources(8) })).toBeTruthy()
+  })
+})
+
+describe('GuideStepCard', () => {
+  it('renders the practice box and step sources footer', () => {
+    const html = renderToStaticMarkup(
+      createElement(GuideStepCard, {
+        step: {
+          title: 'Define Asynchronous Functions',
+          explanation: 'Use async fn.',
+          try_this: 'Write a small async fn.',
+          sources: [2],
+        },
+        index: 2,
+        sourceCount: 5,
+        onCite: () => {},
+      }),
+    )
+    expect(html).toContain('Define Asynchronous Functions')
+    expect(html).toContain('Use async fn.')
+    expect(html).toContain(t.tryThisLabel)
+    expect(html).toContain('Write a small async fn.')
+    expect(html).toContain('bg-practice')
+    expect(html).toContain(`>${t.sourcesLabel}:</span>`)
+    expect(html).toContain(`aria-label="${t.citationLabel(2)}"`)
+    expect(html).toContain('border-t-[var(--brand)]')
+  })
+
+  it('hides the practice box when try_this is empty', () => {
+    const html = renderToStaticMarkup(
+      createElement(GuideStepCard, {
+        step: {
+          title: 'Read the docs',
+          explanation: 'Start with the book.',
+          try_this: '',
+          sources: [1],
+        },
+        index: 1,
+        sourceCount: 3,
+        onCite: () => {},
+      }),
+    )
+    expect(html).toContain('Read the docs')
+    expect(html).not.toContain('bg-practice')
+    expect(html).not.toContain(t.tryThisLabel)
   })
 })
