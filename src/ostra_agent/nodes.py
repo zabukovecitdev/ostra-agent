@@ -238,8 +238,6 @@ def extract_notes(state: State) -> dict[str, Any]:
         for future in as_completed(futures):
             try:
                 page_notes = future.result()
-            except UserFacingError:
-                raise
             except Exception as error:
                 source = futures[future]
                 log.warning("could not extract notes for %s: %s", source.url, error)
@@ -258,10 +256,8 @@ def notes_from_page(topic: str, source: FetchedSource) -> PageNotes | None:
         source: A successfully fetched page.
 
     Returns:
-        Notes with the source index, or None when the model answer cannot be used.
-
-    Raises:
-        UserFacingError: When Langfuse or the gateway fails for this call.
+        Notes with the source index, or None when the model answer cannot be used,
+        including when the gateway or Langfuse fails for this page alone.
     """
     markdown = source.markdown[: settings.max_page_chars]
     try:
@@ -273,7 +269,7 @@ def notes_from_page(topic: str, source: FetchedSource) -> PageNotes | None:
             url=source.url,
             markdown=markdown,
         )
-    except BAD_ANSWER_ERRORS as error:
+    except (*BAD_ANSWER_ERRORS, UserFacingError) as error:
         log.warning("could not extract notes for %s: %s", source.url, error)
         return None
     return PageNotes(

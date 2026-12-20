@@ -56,12 +56,15 @@ class FetchedSource(BaseModel):
 
 
 class NotesContent(BaseModel):
-    """The model's answer for one page: short notes without the source index."""
+    """The model's answer for one page: short notes without the source index.
+
+    List length is not limited here. The extract step keeps at most five items per list.
+    """
 
     summary: str = Field(description="One or two sentences on what the page covers.")
-    key_points: list[str] = Field(description="Up to five important facts or ideas.", max_length=5)
-    steps: list[str] = Field(description="Up to five practical steps, if any.", max_length=5)
-    pitfalls: list[str] = Field(description="Up to five warnings or common mistakes, if any.", max_length=5)
+    key_points: list[str] = Field(description="Up to five important facts or ideas.")
+    steps: list[str] = Field(description="Up to five practical steps, if any.")
+    pitfalls: list[str] = Field(description="Up to five warnings or common mistakes, if any.")
 
 
 class PageNotes(BaseModel):
