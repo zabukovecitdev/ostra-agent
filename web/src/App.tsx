@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
 import { kindLabel, t } from '@/i18n'
+import { nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
 import {
   useResearch,
   type Answer,
@@ -118,7 +119,8 @@ function Progress({
 }) {
   const resources = 'resources' in state ? state.resources : undefined
   const answer = 'answer' in state ? state.answer : undefined
-  const [highlight, setHighlight] = useState<number | null>(null)
+  const running = state.phase === 'running'
+  const [highlight, setHighlight] = useState<SourceHighlight | null>(null)
 
   useEffect(() => {
     if (highlight === null) return
@@ -130,7 +132,8 @@ function Progress({
     const el = document.getElementById(`source-${index}`)
     if (!el) return
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    setHighlight(index)
+    // A new key restarts the highlight timer and CSS animation for a repeated click.
+    setHighlight((prev) => nextSourceHighlight(prev, index))
   }
 
   return (
@@ -148,8 +151,8 @@ function Progress({
 
       <Steps
         steps={state.steps}
-        compact={state.phase !== 'running'}
-        onSearchTopic={state.phase === 'running' ? undefined : onSearchTopic}
+        compact={!running}
+        onSearchTopic={running ? undefined : onSearchTopic}
       />
 
       {answer && (
@@ -158,6 +161,7 @@ function Progress({
           sourceCount={resources?.length ?? 0}
           onCite={goToSource}
           onSearchTopic={onSearchTopic}
+          searchDisabled={running}
         />
       )}
 
@@ -244,11 +248,13 @@ function AnswerView({
   sourceCount,
   onCite,
   onSearchTopic,
+  searchDisabled,
 }: {
   answer: Answer
   sourceCount: number
   onCite: (index: number) => void
   onSearchTopic: (topic: string) => void
+  searchDisabled: boolean
 }) {
   return (
     <article className="fade-up mt-10 w-full space-y-6">
@@ -261,10 +267,10 @@ function AnswerView({
         <ol className="space-y-5">
           {answer.steps.map((step, i) => (
             <li key={`${step.title}-${i}`} className="space-y-1.5">
-              <h3 className="text-foreground font-medium">
+              <p className="text-foreground font-medium">
                 <span className="text-muted-foreground mr-2 tabular-nums">{i + 1}.</span>
                 {step.title}
-              </h3>
+              </p>
               <p className="text-muted-foreground text-sm leading-relaxed text-pretty">{step.explanation}</p>
               {step.try_this && (
                 <p className="text-muted-foreground text-sm">
@@ -279,7 +285,12 @@ function AnswerView({
       )}
 
       {answer.next_topics.length > 0 && (
-        <TopicPills topics={answer.next_topics} label={t.nextTopicsLabel} onSearchTopic={onSearchTopic} />
+        <TopicPills
+          topics={answer.next_topics}
+          label={t.nextTopicsLabel}
+          onSearchTopic={onSearchTopic}
+          disabled={searchDisabled}
+        />
       )}
     </article>
   )
@@ -317,10 +328,12 @@ function TopicPills({
   topics,
   label,
   onSearchTopic,
+  disabled = false,
 }: {
   topics: string[]
   label: string
   onSearchTopic?: (topic: string) => void
+  disabled?: boolean
 }) {
   return (
     <ul className="mt-2 mb-1 flex flex-wrap gap-1.5 pl-0" aria-label={label}>
@@ -329,8 +342,9 @@ function TopicPills({
           {onSearchTopic ? (
             <button
               type="button"
+              disabled={disabled}
               onClick={() => onSearchTopic(topic)}
-              className="bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring rounded-full px-2.5 py-0.5 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              className="bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring rounded-full px-2.5 py-0.5 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
               aria-label={t.searchTopic(topic)}
             >
               {topic}
@@ -346,55 +360,65 @@ function TopicPills({
   )
 }
 
-function Results({ resources, highlight }: { resources: Resource[]; highlight: number | null }) {
+function Results({
+  resources,
+  highlight,
+}: {
+  resources: Resource[]
+  highlight: SourceHighlight | null
+}) {
   return (
     <div className="mt-10 w-full">
       <h2 className="text-muted-foreground mb-3 text-xs font-medium tracking-wide uppercase">{t.sourcesLabel}</h2>
       <ol className="w-full space-y-1">
         {resources.map((r, i) => {
           const index = i + 1
+          const active = highlight?.index === index
           return (
             <li
               key={r.url}
               id={`source-${index}`}
-              className={cn(
-                'fade-up scroll-mt-24 rounded-xl transition-[box-shadow,background-color] duration-500',
-                highlight === index && 'source-highlight',
-              )}
+              className="fade-up scroll-mt-24"
               style={{ animationDelay: `${150 + i * 70}ms` }}
             >
-              <a
-                href={r.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group hover:bg-card -mx-4 flex gap-3 rounded-xl px-4 py-3 transition-colors hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-16px_rgb(0_0_0/0.15)]"
+              {/* Highlight lives on an inner node so it does not share fade-up's animation. */}
+              <div
+                key={active ? `flash-${highlight.key}` : 'idle'}
+                className={cn('rounded-xl', active && 'source-highlight')}
               >
-                <span className="text-muted-foreground mt-0.5 w-5 shrink-0 text-sm tabular-nums" aria-hidden>
-                  {index}.
-                </span>
-                <span className="flex min-w-0 flex-col gap-1">
-                  <span className="flex items-start gap-2 font-medium">
-                    <span className="group-hover:underline group-hover:decoration-foreground/30 underline-offset-4">
-                      {r.title || r.url}
+                <a
+                  href={r.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group hover:bg-card -mx-4 flex gap-3 rounded-xl px-4 py-3 transition-colors hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-16px_rgb(0_0_0/0.15)]"
+                >
+                  <span className="text-muted-foreground mt-0.5 w-5 shrink-0 text-sm tabular-nums" aria-hidden>
+                    {index}.
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="flex items-start gap-2 font-medium">
+                      <span className="group-hover:underline group-hover:decoration-foreground/30 underline-offset-4">
+                        {r.title || r.url}
+                      </span>
+                      <ArrowUpRight
+                        aria-hidden
+                        className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                      />
+                      <span className="sr-only">{t.opensInNewTab}</span>
                     </span>
-                    <ArrowUpRight
-                      aria-hidden
-                      className="text-muted-foreground mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                    />
-                    <span className="sr-only">{t.opensInNewTab}</span>
+                    <span className="text-muted-foreground flex items-center gap-2 text-xs">
+                      <span className="truncate">{hostname(r.url)}</span>
+                      {r.kind && r.kind !== 'other' && (
+                        <>
+                          <span aria-hidden>·</span>
+                          <span className="shrink-0">{kindLabel(t.kinds, r.kind)}</span>
+                        </>
+                      )}
+                    </span>
+                    {r.reason && <span className="text-muted-foreground line-clamp-2 text-sm">{r.reason}</span>}
                   </span>
-                  <span className="text-muted-foreground flex items-center gap-2 text-xs">
-                    <span className="truncate">{hostname(r.url)}</span>
-                    {r.kind && r.kind !== 'other' && (
-                      <>
-                        <span aria-hidden>·</span>
-                        <span className="shrink-0">{kindLabel(t.kinds, r.kind)}</span>
-                      </>
-                    )}
-                  </span>
-                  {r.reason && <span className="text-muted-foreground line-clamp-2 text-sm">{r.reason}</span>}
-                </span>
-              </a>
+                </a>
+              </div>
             </li>
           )
         })}

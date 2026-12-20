@@ -110,15 +110,19 @@
     background-color: transparent;
     box-shadow: none;
   }
-  20%,
+  15%,
   70% {
     background-color: color-mix(in oklab, var(--accent) 70%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ring) 35%, transparent);
   }
 }
 
+/* Uses animation-name only so it never replaces a parent .fade-up animation. */
 .source-highlight {
-  animation: source-highlight 1.4s ease-out both;
+  animation-name: source-highlight;
+  animation-duration: 1.6s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: both;
 }
 
 @media (prefers-reduced-motion: reduce) {

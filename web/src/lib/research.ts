@@ -121,7 +121,9 @@ export function parseAnswer(payload: unknown): Answer | null {
 export function applyResearchEvent(state: ResearchState, topic: string, event: ResearchEvent): ResearchState {
   switch (event.type) {
     case 'status':
-      return state.phase === 'running' ? { ...state, stage: event.stage } : state
+      if (state.phase !== 'running') return state
+      // Clear search/read counters so a new stage does not reuse the previous progress.
+      return { ...state, stage: event.stage, done: 0, total: 0 }
     case 'topics':
       if (state.phase !== 'running' || !event.related.length) return state
       return {
@@ -240,9 +242,19 @@ export function numberList(value: unknown): number[] {
   return out
 }
 
-function stringList(value: unknown): string[] {
+/** Keeps non-empty strings in order and drops duplicates. */
+export function stringList(value: unknown): string[] {
   if (!Array.isArray(value)) return []
-  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const text = item.trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    out.push(text)
+  }
+  return out
 }
 
 /**

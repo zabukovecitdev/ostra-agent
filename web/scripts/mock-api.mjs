@@ -3,6 +3,7 @@
 //   node scripts/mock-api.mjs            # serves on http://127.0.0.1:8000
 //   MOCK_FAIL=1 node scripts/mock-api.mjs  # ends every run with an error event
 //   MOCK_FAIL=langfuse_auth node scripts/mock-api.mjs  # ...with that error code
+//   MOCK_FAIL_AFTER=1 node scripts/mock-api.mjs  # links first, then an error after result
 //   MOCK_NO_ANSWER=1 node scripts/mock-api.mjs  # links only, no reading or answer
 //
 // It sends the same Server-Sent Events as GET /research/stream, with delays.
@@ -11,6 +12,7 @@ import http from 'node:http'
 
 const port = Number(process.env.PORT ?? 8000)
 const fail = process.env.MOCK_FAIL === '1' ? 'gateway_auth' : process.env.MOCK_FAIL
+const failAfter = process.env.MOCK_FAIL_AFTER === '1' ? 'gateway_unreachable' : process.env.MOCK_FAIL_AFTER
 const noAnswer = process.env.MOCK_NO_ANSWER === '1'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -100,6 +102,14 @@ http
 
     const picked = resources.slice(0, max)
     send('result', { resources: picked })
+
+    if (failAfter) {
+      send('status', { stage: 'reading' })
+      await sleep(600)
+      send('error', { code: failAfter, message: `Mock failure after result: ${failAfter}` })
+      send('done', {})
+      return res.end()
+    }
 
     if (!noAnswer) {
       send('status', { stage: 'reading' })

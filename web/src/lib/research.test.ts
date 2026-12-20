@@ -6,6 +6,7 @@ import {
   parseAnswer,
   parseStage,
   readEventData,
+  stringList,
   type Answer,
   type ResearchState,
   type Resource,
@@ -77,6 +78,12 @@ describe('numberList', () => {
   })
 })
 
+describe('stringList', () => {
+  it('keeps non-empty strings in order and drops duplicates', () => {
+    expect(stringList(['Tokio', 'Tokio', ' Futures ', '', 3])).toEqual(['Tokio', 'Futures'])
+  })
+})
+
 describe('parseAnswer', () => {
   it('parses a guide answer from the SSE payload shape', () => {
     expect(
@@ -88,7 +95,7 @@ describe('parseAnswer', () => {
           { title: 'Two', explanation: 'Second.', try_this: '', sources: [2] },
           { title: 'Three', explanation: 'Third.', sources: [1, 99] },
         ],
-        next_topics: ['Next', '', 3],
+        next_topics: ['Next', 'Next', '', 3],
       }),
     ).toEqual({
       format: 'guide',
@@ -156,6 +163,27 @@ describe('applyResearchEvent', () => {
       resources: [link],
       answer: summary,
     })
+  })
+
+  it('clears search progress when reading starts after result', () => {
+    let state: ResearchState = running({ stage: 'searching', done: 7, total: 7 })
+    state = applyResearchEvent(state, topic, { type: 'status', stage: 'ranking' })
+    expect(state).toMatchObject({ phase: 'running', stage: 'ranking', done: 0, total: 0 })
+
+    state = applyResearchEvent(state, topic, { type: 'result', resources: [link] })
+    expect(state).toMatchObject({ phase: 'running', resources: [link], done: 0, total: 0 })
+
+    state = applyResearchEvent(state, topic, { type: 'status', stage: 'reading' })
+    expect(state).toMatchObject({ phase: 'running', stage: 'reading', done: 0, total: 0 })
+
+    state = applyResearchEvent(state, topic, {
+      type: 'read',
+      url: link.url,
+      ok: true,
+      done: 1,
+      total: 3,
+    })
+    expect(state).toMatchObject({ phase: 'running', stage: 'reading', done: 1, total: 3 })
   })
 
   it('finishes with links only when there is no answer', () => {
