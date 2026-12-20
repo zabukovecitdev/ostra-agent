@@ -139,3 +139,15 @@ def test_read_ranked_page_retries_once_then_keeps_a_failed_status(monkeypatch):
     assert source.index == 2
     assert source.error == "Not found."
     assert source.markdown == ""
+
+
+def test_read_ranked_page_uses_fallback_when_exception_message_is_empty(monkeypatch):
+    def fake_fetch_page(url):
+        raise TimeoutError()
+
+    monkeypatch.setattr("ostra_agent.nodes.fetch_page", fake_fetch_page)
+
+    source = read_ranked_page(1, resource("https://a.com", "A"))
+
+    assert source.error == "TimeoutError"
+    assert source.markdown == ""

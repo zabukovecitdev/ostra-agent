@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     results_per_query: PositiveInt = Field(8, validation_alias=AliasChoices("RESEARCH_RESULTS_PER_QUERY", "LL_RESULTS_PER_QUERY"), description="Results fetched per query")
     max_links: PositiveInt = Field(10, validation_alias=AliasChoices("RESEARCH_MAX_LINKS", "LL_MAX_LINKS"), description="Links returned")
     max_sources: PositiveInt = Field(5, validation_alias="RESEARCH_MAX_SOURCES", description="Top ranked pages to read through ostra-crawler after ranking")
-    max_parallel_fetches: PositiveInt = Field(3, validation_alias="RESEARCH_MAX_PARALLEL_FETCHES", description="How many pages to fetch at once (ostra-crawler allows 5 active crawls per client)")
+    max_parallel_fetches: PositiveInt = Field(3, le=5, validation_alias="RESEARCH_MAX_PARALLEL_FETCHES", description="How many pages to fetch at once (ostra-crawler allows 5 active crawls per client)")
     search_providers: Annotated[list[SearchProvider], NoDecode] = Field(["searxng", "duckduckgo"], description="Comma-separated search backends, tried in this order")
     searxng_url: HttpUrl | None = Field(None, description="SearXNG base URL (unset skips SearXNG)")
     search_timeout: PositiveFloat = Field(10, description="Seconds to wait for one search request")

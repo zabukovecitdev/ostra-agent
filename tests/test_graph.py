@@ -42,6 +42,7 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
         calls["searched"].append(query)
         return results.get(query, [])[:max_results]
 
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", None)
     monkeypatch.setattr(nodes, "ask", fake_ask)
     monkeypatch.setattr(nodes, "search_web", fake_search_web)
     return calls

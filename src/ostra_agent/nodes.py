@@ -178,9 +178,7 @@ def fetch_sources(state: State) -> dict[str, Any]:
     fetched: list[FetchedSource] = []
     done = 0
     with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
-        futures = {
-            pool.submit(read_ranked_page, index, resource): (index, resource) for index, resource in targets
-        }
+        futures = [pool.submit(read_ranked_page, index, resource) for index, resource in targets]
         for future in as_completed(futures):
             source = future.result()
             done += 1
@@ -246,7 +244,12 @@ def read_ranked_page(index: int, resource: Resource) -> FetchedSource:
             page = fetch_page(resource.url)
     except Exception as error:
         log.warning("could not fetch %s: %s", resource.url, error)
-        return FetchedSource(index=index, url=resource.url, title=resource.title, error=str(error))
+        return FetchedSource(
+            index=index,
+            url=resource.url,
+            title=resource.title,
+            error=str(error) or type(error).__name__,
+        )
 
     if not page.done:
         return FetchedSource(
