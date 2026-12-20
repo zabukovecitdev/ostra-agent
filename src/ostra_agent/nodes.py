@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 # Related topics should be varied, so this step lets the model be more creative.
 # The other steps use temperature 0 for repeatable answers.
 RELATED_TOPICS_TEMPERATURE = 0.8
+GUIDE_MIN_STEPS = 3
 GUIDE_MAX_STEPS = 7
 
 
@@ -320,7 +321,8 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
         related_topics: Fallback topics when the model gives none.
 
     Returns:
-        A cleaned answer. A summary has no steps. A guide keeps at most seven steps.
+        A cleaned answer. A summary has no steps. A guide keeps three to seven steps;
+        fewer than three usable steps become a summary.
     """
     overview = Overview(
         text=draft.overview.text.strip(),
@@ -344,10 +346,14 @@ def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) ->
     next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
     if not next_topics:
         next_topics = [topic for topic in related_topics if topic]
+    answer_format = draft.format
+    if answer_format == "guide" and len(steps) < GUIDE_MIN_STEPS:
+        answer_format = "summary"
+        steps = []
     return Answer(
-        format=draft.format,
+        format=answer_format,
         overview=overview,
-        steps=steps if draft.format == "guide" else [],
+        steps=steps if answer_format == "guide" else [],
         next_topics=next_topics,
     )
 

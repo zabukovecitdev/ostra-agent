@@ -70,7 +70,11 @@ def fake_agent(monkeypatch):
                 )
             return Answer(
                 format="summary",
-                overview=Overview(text="A short summary.", sources=[*cite, 99]),
+                overview=Overview(
+                    text="Tokio is an async runtime. It runs futures on a thread pool. "
+                    "Most Rust async apps use it.",
+                    sources=[*cite, 99],
+                ),
                 steps=[],
                 next_topics=["related"],
             )
@@ -107,6 +111,8 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent, monkeypatch):
     assert all(data["total"] == 4 for data in searches)
     assert len(events[-2][1]["resources"]) == 2
     assert "read" not in types
+    assert "answer" not in types
+    assert "writing" not in [data.get("stage") for event, data in events if event == "status"]
 
 
 def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkeypatch):
@@ -247,16 +253,25 @@ def test_stream_writes_guide_for_learn_query(fake_agent, monkeypatch):
     page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
     monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
 
-    params = {"topic": "learn rust async", "max_links": 2}
-    with client.stream("GET", "/research/stream", params=params) as response:
+    with client.stream(
+        "GET",
+        "/research/stream",
+        params={"topic": "learn rust async", "max_links": 2},
+    ) as response:
         events = parse_sse(response.read().decode())
 
+    types = [event for event, _ in events]
+    assert types.index("result") < types.index("answer")
+    assert types.index("answer") < types.index("done")
     answer = next(data for event, data in events if event == "answer")
     assert answer["format"] == "guide"
-    assert len(answer["steps"]) == 3
+    assert 3 <= len(answer["steps"]) <= 7
+    cited = set(answer["overview"]["sources"])
     for step in answer["steps"]:
-        assert set(step["sources"]) <= {1, 2}
-    assert set(answer["overview"]["sources"]) <= {1, 2}
+        cited.update(step["sources"])
+    assert cited
+    assert cited <= {1, 2}
+    assert 99 not in cited
 
 
 def test_stream_writes_summary_for_what_is_query(fake_agent, monkeypatch):
@@ -265,11 +280,23 @@ def test_stream_writes_summary_for_what_is_query(fake_agent, monkeypatch):
     page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
     monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
 
-    params = {"topic": "what is tokio", "max_links": 2}
-    with client.stream("GET", "/research/stream", params=params) as response:
+    with client.stream(
+        "GET",
+        "/research/stream",
+        params={"topic": "what is tokio", "max_links": 2},
+    ) as response:
         events = parse_sse(response.read().decode())
 
+    types = [event for event, _ in events]
+    assert types.index("result") < types.index("answer")
+    assert types.index("answer") < types.index("done")
     answer = next(data for event, data in events if event == "answer")
     assert answer["format"] == "summary"
     assert answer["steps"] == []
+    assert 2 <= sentence_count(answer["overview"]["text"]) <= 4
     assert set(answer["overview"]["sources"]) <= {1, 2}
+    assert 99 not in answer["overview"]["sources"]
+
+
+def sentence_count(text: str) -> int:
+    return len([part for part in text.replace("?", ".").replace("!", ".").split(".") if part.strip()])

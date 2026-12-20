@@ -322,7 +322,11 @@ def test_write_answer_summary_for_what_is_query(fake_model):
     fake_model(
         Answer(
             format="summary",
-            overview=Overview(text="Tokio is an async runtime for Rust.", sources=[2, 8]),
+            overview=Overview(
+                text="Tokio is an async runtime for Rust. It schedules futures. "
+                "Many servers use it in production.",
+                sources=[2, 8],
+            ),
             steps=[
                 GuideStep(title="ignored", explanation="should drop", try_this="", sources=[2]),
             ],
@@ -343,6 +347,10 @@ def test_write_answer_summary_for_what_is_query(fake_model):
     assert result.steps == []
     assert result.overview.sources == [2]
     assert result.next_topics == ["async Rust"]
+    sentences = [
+        part for part in result.overview.text.replace("?", ".").replace("!", ".").split(".") if part.strip()
+    ]
+    assert 2 <= len(sentences) <= 4
 
 
 def test_write_answer_skips_when_the_model_answer_is_bad(monkeypatch):
@@ -360,3 +368,57 @@ def test_write_answer_skips_when_the_model_answer_is_bad(monkeypatch):
     )
 
     assert result == {"answer": None}
+
+
+def test_write_answer_caps_guide_steps_and_keeps_only_real_sources(fake_model):
+    steps = [
+        GuideStep(title=f"Step {number}", explanation=f"Do {number}.", try_this="", sources=[1, 50])
+        for number in range(1, 9)
+    ]
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="A guide.", sources=[1, 50]),
+            steps=steps,
+            next_topics=["next"],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "how to learn rust async",
+            "page_notes": [page_notes(1)],
+            "related_topics": ["other"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "guide"
+    assert len(result.steps) == 7
+    assert result.overview.sources == [1]
+    assert all(step.sources == [1] for step in result.steps)
+    assert result.next_topics == ["next"]
+
+
+def test_write_answer_turns_a_short_guide_into_a_summary(fake_model):
+    fake_model(
+        Answer(
+            format="guide",
+            overview=Overview(text="Too few steps.", sources=[1]),
+            steps=[GuideStep(title="Only", explanation="One step.", try_this="", sources=[1])],
+            next_topics=[],
+        )
+    )
+
+    result = write_answer(
+        {
+            "topic": "learn rust async",
+            "page_notes": [page_notes(1)],
+            "related_topics": ["tokio"],
+        }
+    )["answer"]
+
+    assert result is not None
+    assert result.format == "summary"
+    assert result.steps == []
+    assert result.next_topics == ["tokio"]
