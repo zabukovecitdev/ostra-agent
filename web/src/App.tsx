@@ -9,7 +9,7 @@ import {
 import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { SourcesSidebar } from '@/components/SourcesSidebar'
+import { SourcesSidebar, sourceElementId } from '@/components/SourcesSidebar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
@@ -19,6 +19,19 @@ import { useResearch, type Answer, type ResearchState, type Step } from '@/lib/r
 import { cn } from '@/lib/utils'
 
 const LOCALE_CODES = ['en', 'sl', 'de', 'es'] as const satisfies readonly Locale[]
+
+/** True below the `lg` breakpoint where the sources panel is a drawer. */
+export function isNarrowSourcesViewport(
+  matchMedia: ((query: string) => MediaQueryList) | undefined =
+    typeof window !== 'undefined' ? window.matchMedia?.bind(window) : undefined,
+): boolean {
+  if (typeof matchMedia !== 'function') return true
+  try {
+    return !matchMedia('(min-width: 1024px)').matches
+  } catch {
+    return true
+  }
+}
 
 /** Keeps 1-based source indexes that fall inside the current result list. */
 export function validSourceIndexes(sources: number[], sourceCount: number): number[] {
@@ -67,7 +80,8 @@ export default function App() {
   useIsomorphicLayoutEffect(() => {
     const index = pendingScrollRef.current
     if (index === null) return
-    const el = document.getElementById(`source-${index}`)
+    const narrow = isNarrowSourcesViewport()
+    const el = document.getElementById(sourceElementId(narrow ? 'drawer' : 'dock', index))
     if (!el) return
     pendingScrollRef.current = null
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -92,7 +106,8 @@ export default function App() {
 
   function goToSource(index: number) {
     pendingScrollRef.current = index
-    setSourcesOpen(true)
+    // Only the narrow layout uses the slide-over drawer; desktop keeps the dock open.
+    if (isNarrowSourcesViewport()) setSourcesOpen(true)
     setHighlight((prev) => nextSourceHighlight(prev, index))
   }
 

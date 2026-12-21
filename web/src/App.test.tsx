@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { t } from '@/i18n'
 import { trackResources, type Answer, type ResearchState, type Resource } from '@/lib/research'
-import { SourcesSidebar } from '@/components/SourcesSidebar'
+import { SourcesSidebar, sourceElementId } from '@/components/SourcesSidebar'
 
 const useResearchMock = vi.fn()
 
@@ -25,6 +25,7 @@ import App, {
   Steps,
   clampGuideStep,
   guideArrowDelta,
+  isNarrowSourcesViewport,
 } from './App'
 
 afterEach(() => {
@@ -397,7 +398,7 @@ describe('App static markup', () => {
     expect(html).toContain('id="sources-sidebar"')
     expect(html).toContain(t.sourcesHeading(resources.length))
     expect(html).toContain('Source 1')
-    expect(html).toContain('id="source-3"')
+    expect(html).toContain(`id="${sourceElementId('dock', 3)}"`)
     expect(html).not.toContain('Reason for source')
     expect(html).toContain('title="Long title with 非同期ランタイム')
     expect(html).toContain('line-clamp-2')
@@ -494,19 +495,46 @@ describe('Sources sidebar', () => {
       }),
     )
     expect(html).toContain('id="sources-sidebar"')
-    expect(html).toContain('id="source-1"')
-    expect(html).toContain('id="source-3"')
+    expect(html).toContain(`id="${sourceElementId('dock', 1)}"`)
+    expect(html).toContain(`id="${sourceElementId('dock', 3)}"`)
     expect(html).toContain(t.fetchStatus.not_fetched)
     expect(html).toContain('↗')
     expect(html).toContain(t.opensInNewTab)
     expect(html).toContain('target="_blank"')
   })
 
-  it('opens a narrow-screen drawer with backdrop and Escape close', async () => {
+  it('scopes source ids by variant so dock and drawer do not collide', () => {
+    expect(sourceElementId('dock', 2)).toBe('source-dock-2')
+    expect(sourceElementId('drawer', 2)).toBe('source-drawer-2')
+    const resources = manyResources(1)
+    const dock = renderToStaticMarkup(
+      createElement(SourcesSidebar, { resources, highlight: null, variant: 'dock' }),
+    )
+    const drawer = renderToStaticMarkup(
+      createElement(SourcesSidebar, {
+        resources,
+        highlight: null,
+        variant: 'drawer',
+        open: true,
+        onClose: () => {},
+      }),
+    )
+    expect(dock).toContain(`id="${sourceElementId('dock', 1)}"`)
+    expect(drawer).toContain(`id="${sourceElementId('drawer', 1)}"`)
+    expect(drawer).toContain('role="dialog"')
+    expect(drawer).toContain('aria-modal="true"')
+  })
+
+  it('uses a dialog with a single close control and restores focus on close', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     const resources = manyResources(2)
-    render(
+    const toggle = document.createElement('button')
+    toggle.textContent = 'Open sources'
+    document.body.appendChild(toggle)
+    toggle.focus()
+
+    const { rerender } = render(
       createElement(SourcesSidebar, {
         resources,
         highlight: null,
@@ -515,10 +543,37 @@ describe('Sources sidebar', () => {
         onClose,
       }),
     )
-    expect(document.getElementById('sources-drawer')).not.toBeNull()
-    expect(screen.getAllByLabelText(t.closeSources).length).toBeGreaterThan(0)
+
+    expect(screen.getByRole('dialog', { name: t.sourcesPanelLabel })).toBeTruthy()
+    expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true')
+    expect(screen.getAllByLabelText(t.closeSources)).toHaveLength(1)
+    expect(document.activeElement).toBe(screen.getByLabelText(t.closeSources))
+
     await user.keyboard('{Escape}')
     expect(onClose).toHaveBeenCalled()
+
+    rerender(
+      createElement(SourcesSidebar, {
+        resources,
+        highlight: null,
+        variant: 'drawer',
+        open: false,
+        onClose,
+      }),
+    )
+    expect(document.activeElement).toBe(toggle)
+    toggle.remove()
+  })
+
+  it('treats missing or broken matchMedia as a narrow viewport', () => {
+    expect(isNarrowSourcesViewport(null as never)).toBe(true)
+    expect(
+      isNarrowSourcesViewport(() => {
+        throw new Error('matchMedia unavailable')
+      }),
+    ).toBe(true)
+    expect(isNarrowSourcesViewport(() => ({ matches: true }) as MediaQueryList)).toBe(false)
+    expect(isNarrowSourcesViewport(() => ({ matches: false }) as MediaQueryList)).toBe(true)
   })
 })
 
@@ -528,7 +583,7 @@ describe('citation click highlights sidebar sources', () => {
     Element.prototype.scrollIntoView = vi.fn()
   })
 
-  it('keeps all sources available and highlights source 8 when that citation pill is clicked', async () => {
+  it('scrolls the desktop dock source without opening the mobile drawer', async () => {
     const user = userEvent.setup()
     const resources = manyResources(8)
     mockState({
@@ -543,13 +598,42 @@ describe('citation click highlights sidebar sources', () => {
         next_topics: [],
       },
     })
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addListener: () => {}, removeListener: () => {} }))
 
     render(createElement(App))
 
-    expect(document.getElementById('source-8')).not.toBeNull()
+    expect(document.getElementById(sourceElementId('dock', 8))).not.toBeNull()
+    expect(document.getElementById('sources-drawer')).toBeNull()
     await user.click(screen.getByRole('button', { name: t.citationLabel(8) }))
-    expect(screen.getAllByText('Source 8').length).toBeGreaterThan(0)
+    expect(document.getElementById('sources-drawer')).toBeNull()
+    expect(document.getElementById(sourceElementId('dock', 8))).not.toBeNull()
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('opens the drawer and scrolls the drawer source on a narrow viewport', async () => {
+    const user = userEvent.setup()
+    const resources = manyResources(8)
+    mockState({
+      phase: 'done',
+      topic: 'what is tokio',
+      steps: [],
+      resources,
+      answer: {
+        format: 'summary',
+        overview: { text: 'Tokio is an async runtime.', sources: [8] },
+        steps: [],
+        next_topics: [],
+      },
+    })
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addListener: () => {}, removeListener: () => {} }))
+
+    render(createElement(App))
+    await user.click(screen.getByRole('button', { name: t.citationLabel(8) }))
+    expect(document.getElementById('sources-drawer')).not.toBeNull()
+    expect(document.getElementById(sourceElementId('drawer', 8))).not.toBeNull()
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })
 
@@ -589,11 +673,11 @@ describe('Progress remount on search', () => {
 
     useResearchMock.mockReturnValue({ state: runningState, start, reset: vi.fn() })
     const { rerender } = render(createElement(App))
-    expect(document.getElementById('source-8')).not.toBeNull()
+    expect(document.getElementById(sourceElementId('dock', 8))).not.toBeNull()
 
     useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
     rerender(createElement(App))
-    expect(document.getElementById('source-8')).not.toBeNull()
+    expect(document.getElementById(sourceElementId('dock', 8))).not.toBeNull()
   })
 
   it('resets the sources drawer after a repeated search for the same topic', async () => {
@@ -613,8 +697,10 @@ describe('Progress remount on search', () => {
 
     await user.click(screen.getByRole('button', { name: t.sourcesHeading(8) }))
     expect(document.getElementById('sources-drawer')).not.toBeNull()
+    expect(screen.getByRole('dialog')).toBeTruthy()
 
-    await user.type(screen.getByLabelText(t.topicLabel), 'what is tokio')
+    const input = screen.getByLabelText(t.topicLabel)
+    fireEvent.change(input, { target: { value: 'what is tokio' } })
     await user.click(screen.getByRole('button', { name: t.search }))
     expect(start).toHaveBeenCalledWith('what is tokio')
 
@@ -635,7 +721,7 @@ describe('Progress remount on search', () => {
 
     useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
     rerender(createElement(App))
-    expect(document.getElementById('source-8')).not.toBeNull()
+    expect(document.getElementById(sourceElementId('dock', 8))).not.toBeNull()
   })
 })
 

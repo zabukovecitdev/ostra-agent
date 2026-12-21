@@ -185,6 +185,50 @@ describe('trackResources and fetch status', () => {
     expect(resources[1]).toMatchObject({ fetchStatus: 'failed', error: 'timeout' })
   })
 
+  it('does not mark another source reading when done reaches total', () => {
+    let resources = trackResources([
+      link,
+      { ...link, url: 'https://example.com/b', title: 'B' },
+      { ...link, url: 'https://example.com/c', title: 'C' },
+    ])
+    resources = markNextReading(resources)
+    resources = applyReadStatus(
+      resources,
+      { type: 'read', url: link.url, ok: true, done: 3, total: 3, index: 1 },
+      true,
+    )
+    expect(resources.map((r) => r.fetchStatus)).toEqual(['read', 'not_fetched', 'not_fetched'])
+  })
+
+  it('does not stack a second reading badge when one is already in flight', () => {
+    const a = { ...trackedLink, fetchStatus: 'reading' as const }
+    const b = {
+      ...trackedLink,
+      url: 'https://example.com/b',
+      title: 'B',
+      fetchStatus: 'not_fetched' as const,
+    }
+    const c = {
+      ...trackedLink,
+      url: 'https://example.com/c',
+      title: 'C',
+      fetchStatus: 'not_fetched' as const,
+    }
+    expect(markNextReading([a, b, c]).map((r) => r.fetchStatus)).toEqual([
+      'reading',
+      'not_fetched',
+      'not_fetched',
+    ])
+
+    // Out-of-order read for C while A is still reading must not promote B.
+    const after = applyReadStatus(
+      [a, b, c],
+      { type: 'read', url: c.url, ok: true, done: 1, total: 3, index: 3 },
+      true,
+    )
+    expect(after.map((r) => r.fetchStatus)).toEqual(['reading', 'not_fetched', 'read'])
+  })
+
   it('falls back to URL matching when index is missing or invalid', () => {
     let resources = trackResources([link])
     resources = applyReadStatus(

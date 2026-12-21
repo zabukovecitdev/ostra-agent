@@ -1,9 +1,16 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 import { kindLabel, t } from '@/i18n'
 import type { SourceHighlight } from '@/lib/highlight'
 import type { FetchStatus, TrackedResource } from '@/lib/research'
 import { cn } from '@/lib/utils'
+
+export type SourcesVariant = 'dock' | 'drawer'
+
+/** DOM id for a source row, scoped by layout variant to avoid duplicates. */
+export function sourceElementId(variant: SourcesVariant, index: number): string {
+  return `source-${variant}-${index}`
+}
 
 function hostname(url: string) {
   try {
@@ -38,12 +45,22 @@ export function SourcesSidebar({
 }: {
   resources: TrackedResource[]
   highlight: SourceHighlight | null
-  variant: 'dock' | 'drawer'
+  variant: SourcesVariant
   open?: boolean
   onClose?: () => void
   /** Optional row activation (used by later source-viewer wiring). */
   onSelect?: (index: number) => void
 }) {
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusRef = useRef<HTMLElement | null>(null)
+
+  useLayoutEffect(() => {
+    if (variant !== 'drawer' || !open) return
+    const active = document.activeElement
+    restoreFocusRef.current = active instanceof HTMLElement ? active : null
+    closeRef.current?.focus()
+  }, [variant, open])
+
   useEffect(() => {
     if (variant !== 'drawer' || !open || !onClose) return
     const close = onClose
@@ -51,7 +68,12 @@ export function SourcesSidebar({
       if (event.key === 'Escape') close()
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      const restore = restoreFocusRef.current
+      restoreFocusRef.current = null
+      restore?.focus?.()
+    }
   }, [variant, open, onClose])
 
   if (resources.length === 0) return null
@@ -65,11 +87,15 @@ export function SourcesSidebar({
         variant === 'drawer' && 'shadow-xl',
       )}
       aria-label={t.sourcesPanelLabel}
+      {...(variant === 'drawer'
+        ? { role: 'dialog' as const, 'aria-modal': true as const }
+        : {})}
     >
       <div className="border-border flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
         <h2 className="text-foreground text-sm font-semibold">{t.sourcesHeading(resources.length)}</h2>
         {variant === 'drawer' && onClose && (
           <button
+            ref={closeRef}
             type="button"
             onClick={onClose}
             className="text-muted-foreground hover:text-foreground focus-visible:ring-brand rounded-md p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
@@ -119,7 +145,7 @@ export function SourcesSidebar({
             </>
           )
           return (
-            <li key={resource.url} id={`source-${index}`} className="scroll-mt-4">
+            <li key={resource.url} id={sourceElementId(variant, index)} className="scroll-mt-4">
               <div
                 className={cn(
                   'flex gap-2 px-3 py-2.5 transition-colors',
@@ -163,10 +189,9 @@ export function SourcesSidebar({
 
   return (
     <div className="fixed inset-0 z-40 lg:hidden">
-      <button
-        type="button"
+      <div
         className="absolute inset-0 bg-black/35"
-        aria-label={t.closeSources}
+        aria-hidden="true"
         onClick={onClose}
       />
       <div className="absolute inset-y-0 right-0 flex w-[min(100%,26.5rem)] max-w-full">{panel}</div>

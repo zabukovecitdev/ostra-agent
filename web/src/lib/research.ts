@@ -259,6 +259,8 @@ function finishWithResources(
 
 /** Marks the first crawlable unread source as in-flight. */
 export function markNextReading(resources: TrackedResource[]): TrackedResource[] {
+  // Never stack a second in-flight badge when one is already reading.
+  if (resources.some((resource) => resource.fetchStatus === 'reading')) return resources
   const next = resources.findIndex((resource) => resource.fetchStatus === 'not_fetched')
   if (next < 0) return resources
   return resources.map((resource, i) =>
@@ -302,7 +304,9 @@ export function applyReadStatus(
       error: event.ok ? '' : error,
     }
   })
-  return continueReading ? markNextReading(updated) : updated
+  // Stop advancing when the batch is complete or another source is already in flight.
+  if (!continueReading || event.done >= event.total) return updated
+  return markNextReading(updated)
 }
 
 function failWithNotice(state: ResearchState, topic: string, code: ErrorCode): Extract<ResearchState, { phase: 'error' }> {
