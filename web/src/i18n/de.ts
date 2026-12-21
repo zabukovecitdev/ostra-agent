@@ -51,6 +51,15 @@ export const de: Messages = {
   showAllSources: (n) =>
     plural('de', n, { one: 'Alle {n} Quelle anzeigen', other: 'Alle {n} Quellen anzeigen' }),
   showFewerSources: 'Weniger Quellen anzeigen',
+  sourcesPanelLabel: 'Quellen',
+  closeSources: 'Quellen schließen',
+  fetchStatus: {
+    reading: 'Wird gelesen',
+    read: 'Gelesen',
+    failed: 'Fehlgeschlagen',
+    skipped_video: 'Video',
+    not_fetched: 'Nicht abgerufen',
+  },
   tryThisLabel: 'Probiere das',
   completedSteps: (n) =>
     plural('de', n, { one: '{n} Rechercheschritt', other: '{n} Rechercheschritte' }),

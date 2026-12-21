@@ -5,34 +5,20 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
 } from 'react'
 import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { SourcesSidebar } from '@/components/SourcesSidebar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
-import { kindLabel, locale, t, type Locale } from '@/i18n'
-import { applySourceHighlightClass, nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
-import {
-  useResearch,
-  type Answer,
-  type Resource,
-  type ResearchState,
-  type Step,
-} from '@/lib/research'
+import { locale, t, type Locale } from '@/i18n'
+import { nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
+import { useResearch, type Answer, type ResearchState, type Step } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
-/** How many sources show before the "show all" control. */
-export const SOURCE_PREVIEW_COUNT = 5
-
 const LOCALE_CODES = ['en', 'sl', 'de', 'es'] as const satisfies readonly Locale[]
-
-/** True when a citation targets a source that is hidden in the compact list. */
-export function sourcesExpandedForCite(index: number, previewCount = SOURCE_PREVIEW_COUNT): boolean {
-  return index > previewCount
-}
 
 /** Keeps 1-based source indexes that fall inside the current result list. */
 export function validSourceIndexes(sources: number[], sourceCount: number): number[] {
@@ -48,9 +34,13 @@ export default function App() {
   // Bumps only when a search starts, so Progress keeps local expand / highlight
   // state across running → done, and still remounts on a repeated search.
   const [searchKey, setSearchKey] = useState(0)
+  const [highlight, setHighlight] = useState<SourceHighlight | null>(null)
+  const [sourcesOpen, setSourcesOpen] = useState(false)
   const { state, start } = useResearch()
   const idle = state.phase === 'idle'
   const running = state.phase === 'running'
+  const resources = !idle && 'resources' in state ? state.resources : undefined
+  const pendingScrollRef = useRef<number | null>(null)
 
   // A failed run shows a toast that says what went wrong and what to check.
   // The fixed id keeps one toast on screen, even when the error repeats.
@@ -62,6 +52,26 @@ export default function App() {
     const { title, description } = t.errors[state.code]
     toast.error(title, { id: 'research-error', description, duration: 10_000 })
   }, [state])
+
+  useEffect(() => {
+    setHighlight(null)
+    setSourcesOpen(false)
+  }, [searchKey])
+
+  useEffect(() => {
+    if (highlight === null) return
+    const timer = window.setTimeout(() => setHighlight(null), 1600)
+    return () => window.clearTimeout(timer)
+  }, [highlight])
+
+  useIsomorphicLayoutEffect(() => {
+    const index = pendingScrollRef.current
+    if (index === null) return
+    const el = document.getElementById(`source-${index}`)
+    if (!el) return
+    pendingScrollRef.current = null
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [highlight, sourcesOpen, resources])
 
   function beginSearch(value: string) {
     setSearchKey((n) => n + 1)
@@ -80,6 +90,12 @@ export default function App() {
     beginSearch(value)
   }
 
+  function goToSource(index: number) {
+    pendingScrollRef.current = index
+    setSourcesOpen(true)
+    setHighlight((prev) => nextSourceHighlight(prev, index))
+  }
+
   return (
     <div className="bg-background flex h-dvh flex-col overflow-hidden">
       <header className="border-border bg-card/80 flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-sm">
@@ -90,63 +106,99 @@ export default function App() {
           </span>
           <span>{t.pageTitle}</span>
         </p>
-        <LanguageSwitcher />
+        <div className="flex shrink-0 items-center gap-2">
+          {resources && resources.length > 0 && (
+            <button
+              type="button"
+              className="bg-brand-soft text-brand-soft-foreground hover:bg-brand hover:text-brand-foreground focus-visible:ring-brand rounded-full px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none lg:hidden"
+              aria-expanded={sourcesOpen}
+              aria-controls="sources-drawer"
+              onClick={() => setSourcesOpen(true)}
+            >
+              {t.sourcesHeading(resources.length)}
+            </button>
+          )}
+          <LanguageSwitcher />
+        </div>
       </header>
 
-      <main className="mx-auto flex min-h-0 w-full max-w-[45rem] flex-1 flex-col px-4 sm:px-6">
-        <h1 className="sr-only">{t.pageTitle}</h1>
+      <div className="flex min-h-0 flex-1">
+        <main className="mx-auto flex min-h-0 w-full max-w-[45rem] flex-1 flex-col px-4 sm:px-6">
+          <h1 className="sr-only">{t.pageTitle}</h1>
 
-        <div className="min-h-0 flex-1 overflow-y-auto py-6">
-          {idle ? (
-            <p className="text-muted-foreground mx-auto max-w-md pt-[18vh] text-center text-sm text-balance">
-              {t.intro}
-            </p>
-          ) : (
-            <Progress key={searchKey} state={state} onSearchTopic={searchTopic} />
-          )}
-        </div>
-
-        {!idle && (
-          <StatusLogBar
-            key={`status-${searchKey}`}
-            state={state}
-            onSearchTopic={running ? undefined : searchTopic}
-          />
-        )}
-
-        <form
-          onSubmit={submit}
-          className="border-border bg-background shrink-0 border-t py-3"
-        >
-          <label htmlFor="topic" className="sr-only">
-            {t.topicLabel}
-          </label>
-          <div className="relative w-full">
-            <Search
-              aria-hidden
-              className="text-muted-foreground pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2"
-            />
-            <Input
-              id="topic"
-              autoFocus
-              autoComplete="off"
-              maxLength={300}
-              value={topic}
-              disabled={running}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder={t.placeholder}
-              className="bg-card focus-visible:ring-ring/25 h-14 rounded-full pr-30 pl-13 text-base shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] focus-visible:ring-4 disabled:opacity-60 md:text-base"
-            />
-            <Button
-              type="submit"
-              disabled={running || !topic.trim()}
-              className="absolute top-1/2 right-2 h-10 -translate-y-1/2 rounded-full px-5"
-            >
-              {running ? t.searching : t.search}
-            </Button>
+          <div className="min-h-0 flex-1 overflow-y-auto py-6">
+            {idle ? (
+              <p className="text-muted-foreground mx-auto max-w-md pt-[18vh] text-center text-sm text-balance">
+                {t.intro}
+              </p>
+            ) : (
+              <Progress
+                key={searchKey}
+                state={state}
+                onSearchTopic={searchTopic}
+                onCite={goToSource}
+              />
+            )}
           </div>
-        </form>
-      </main>
+
+          {!idle && (
+            <StatusLogBar
+              key={`status-${searchKey}`}
+              state={state}
+              onSearchTopic={running ? undefined : searchTopic}
+            />
+          )}
+
+          <form
+            onSubmit={submit}
+            className="border-border bg-background shrink-0 border-t py-3"
+          >
+            <label htmlFor="topic" className="sr-only">
+              {t.topicLabel}
+            </label>
+            <div className="relative w-full">
+              <Search
+                aria-hidden
+                className="text-muted-foreground pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2"
+              />
+              <Input
+                id="topic"
+                autoFocus
+                autoComplete="off"
+                maxLength={300}
+                value={topic}
+                disabled={running}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder={t.placeholder}
+                className="bg-card focus-visible:ring-ring/25 h-14 rounded-full pr-30 pl-13 text-base shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] focus-visible:ring-4 disabled:opacity-60 md:text-base"
+              />
+              <Button
+                type="submit"
+                disabled={running || !topic.trim()}
+                className="absolute top-1/2 right-2 h-10 -translate-y-1/2 rounded-full px-5"
+              >
+                {running ? t.searching : t.search}
+              </Button>
+            </div>
+          </form>
+        </main>
+
+        {resources && resources.length > 0 && (
+          <div className="hidden h-full lg:flex">
+            <SourcesSidebar resources={resources} highlight={highlight} variant="dock" />
+          </div>
+        )}
+      </div>
+
+      {resources && resources.length > 0 && (
+        <SourcesSidebar
+          resources={resources}
+          highlight={highlight}
+          variant="drawer"
+          open={sourcesOpen}
+          onClose={() => setSourcesOpen(false)}
+        />
+      )}
 
       <Toaster
         closeButton
@@ -193,40 +245,15 @@ function LanguageSwitcher() {
 function Progress({
   state,
   onSearchTopic,
+  onCite,
 }: {
   state: Exclude<ResearchState, { phase: 'idle' }>
   onSearchTopic: (topic: string) => void
+  onCite: (index: number) => void
 }) {
   const resources = 'resources' in state ? state.resources : undefined
   const answer = 'answer' in state ? state.answer : undefined
   const running = state.phase === 'running'
-  const [highlight, setHighlight] = useState<SourceHighlight | null>(null)
-  const [sourcesExpanded, setSourcesExpanded] = useState(false)
-  // Scroll only for a citation click, not when the user toggles the list by hand.
-  const pendingScrollRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (highlight === null) return
-    const timer = window.setTimeout(() => setHighlight(null), 1600)
-    return () => window.clearTimeout(timer)
-  }, [highlight])
-
-  // Scroll after expand so a hidden source is in the DOM before we jump to it.
-  useIsomorphicLayoutEffect(() => {
-    const index = pendingScrollRef.current
-    if (index === null) return
-    const el = document.getElementById(`source-${index}`)
-    if (!el) return
-    pendingScrollRef.current = null
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [highlight, sourcesExpanded])
-
-  function goToSource(index: number) {
-    if (sourcesExpandedForCite(index)) setSourcesExpanded(true)
-    pendingScrollRef.current = index
-    // A new key restarts the highlight timer and CSS animation for a repeated click.
-    setHighlight((prev) => nextSourceHighlight(prev, index))
-  }
 
   return (
     <section className="flex w-full flex-col" aria-live="polite">
@@ -239,18 +266,9 @@ function Progress({
         <AnswerView
           answer={answer}
           sourceCount={resources?.length ?? 0}
-          onCite={goToSource}
+          onCite={onCite}
           onSearchTopic={onSearchTopic}
           searchDisabled={running}
-        />
-      )}
-
-      {resources && resources.length > 0 && (
-        <Results
-          resources={resources}
-          highlight={highlight}
-          expanded={sourcesExpanded}
-          onExpandedChange={setSourcesExpanded}
         />
       )}
 
@@ -929,122 +947,3 @@ function TopicPills({
   )
 }
 
-/**
- * Applies the highlight class without remounting, so focus on the link is kept
- * when the same citation is activated again.
- */
-function SourceHighlightFrame({
-  active,
-  flashKey,
-  children,
-}: {
-  active: boolean
-  flashKey: number
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-
-  useIsomorphicLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    applySourceHighlightClass(el, active)
-  }, [active, flashKey])
-
-  return <div ref={ref}>{children}</div>
-}
-
-/**
- * Compact source list: number badge, title (max 2 lines), domain · type.
- * Descriptions are omitted so each row stays short. The first
- * SOURCE_PREVIEW_COUNT rows show by default; the rest open on demand.
- * Rows do not use staggered fade-up, so an expand-and-highlight stays visible.
- */
-export function Results({
-  resources,
-  highlight,
-  expanded,
-  onExpandedChange,
-}: {
-  resources: Resource[]
-  highlight: SourceHighlight | null
-  expanded: boolean
-  onExpandedChange: (expanded: boolean) => void
-}) {
-  const canCollapse = resources.length > SOURCE_PREVIEW_COUNT
-  const visible = expanded || !canCollapse ? resources : resources.slice(0, SOURCE_PREVIEW_COUNT)
-  const listId = 'source-list'
-
-  return (
-    <div className="fade-up mt-10 w-full">
-      <h2 className="text-muted-foreground mb-3 text-xs font-medium tracking-wide uppercase">
-        {t.sourcesHeading(resources.length)}
-      </h2>
-      <div className="border-border bg-card overflow-hidden rounded-xl border">
-        <ol id={listId} className="divide-border w-full divide-y">
-          {visible.map((r, i) => {
-            // Visible rows always start at source 1, so the list index matches the citation number.
-            const index = i + 1
-            const active = highlight?.index === index
-            const title = r.title || r.url
-            const kind = r.kind && r.kind !== 'other' ? kindLabel(t.kinds, r.kind) : null
-            return (
-              <li key={r.url} id={`source-${index}`} className="scroll-mt-24">
-                <SourceHighlightFrame active={active} flashKey={active ? highlight.key : 0}>
-                  <a
-                    href={r.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hover:bg-brand-highlight/60 focus-visible:ring-brand flex gap-3 px-3.5 py-2.5 transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
-                  >
-                    <span
-                      className="bg-brand-soft text-brand-soft-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums"
-                      aria-hidden
-                    >
-                      {index}
-                    </span>
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-foreground line-clamp-2 text-sm leading-snug font-semibold" title={title}>
-                        {title}
-                        <span className="sr-only">{t.opensInNewTab}</span>
-                      </span>
-                      <span className="text-muted-foreground truncate text-xs">
-                        {hostname(r.url)}
-                        {kind && (
-                          <>
-                            <span aria-hidden> · </span>
-                            {kind}
-                          </>
-                        )}
-                      </span>
-                    </span>
-                  </a>
-                </SourceHighlightFrame>
-              </li>
-            )
-          })}
-        </ol>
-        {canCollapse && (
-          <div className="border-border border-t">
-            <button
-              type="button"
-              className="text-brand hover:text-brand/80 focus-visible:ring-brand w-full px-3.5 py-2.5 text-center text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
-              aria-expanded={expanded}
-              aria-controls={listId}
-              onClick={() => onExpandedChange(!expanded)}
-            >
-              {expanded ? t.showFewerSources : t.showAllSources(resources.length)}
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function hostname(url: string) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return url
-  }
-}

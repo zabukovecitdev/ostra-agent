@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  applyReadStatus,
   applyResearchEvent,
+  clearInFlightReading,
+  markNextReading,
   numberList,
   parseAnswer,
   parseStage,
   readEventData,
   stringList,
+  trackResources,
   type Answer,
   type ResearchState,
   type Resource,
@@ -24,6 +28,15 @@ const link: Resource = {
   kind: 'article',
   reason: 'good',
 }
+
+const videoLink: Resource = {
+  url: 'https://example.com/video',
+  title: 'Video',
+  kind: 'video',
+  reason: 'talk',
+}
+
+const trackedLink = trackResources([link])[0]!
 
 const summary: Answer = {
   format: 'summary',
@@ -134,35 +147,102 @@ describe('parseAnswer', () => {
   })
 })
 
+describe('trackResources and fetch status', () => {
+  it('marks videos as skipped and other links as not fetched', () => {
+    expect(trackResources([link, videoLink])).toEqual([
+      { ...link, fetchStatus: 'not_fetched', error: '' },
+      { ...videoLink, fetchStatus: 'skipped_video', error: '' },
+    ])
+  })
+
+  it('marks the next unread source as reading, then applies read/failed by index', () => {
+    let resources = trackResources([link, { ...link, url: 'https://example.com/b', title: 'B' }])
+    resources = markNextReading(resources)
+    expect(resources[0]?.fetchStatus).toBe('reading')
+    expect(resources[1]?.fetchStatus).toBe('not_fetched')
+
+    resources = applyReadStatus(
+      resources,
+      { type: 'read', url: link.url, ok: true, done: 1, total: 2, index: 1 },
+      true,
+    )
+    expect(resources[0]).toMatchObject({ fetchStatus: 'read', error: '' })
+    expect(resources[1]?.fetchStatus).toBe('reading')
+
+    resources = applyReadStatus(
+      resources,
+      {
+        type: 'read',
+        url: 'https://example.com/b',
+        ok: false,
+        done: 2,
+        total: 2,
+        index: 2,
+        error: 'timeout',
+      },
+      true,
+    )
+    expect(resources[1]).toMatchObject({ fetchStatus: 'failed', error: 'timeout' })
+  })
+
+  it('falls back to URL matching when index is missing or invalid', () => {
+    let resources = trackResources([link])
+    resources = applyReadStatus(
+      resources,
+      { type: 'read', url: link.url, ok: false, done: 1, total: 1, index: 99, error: 'boom' },
+      false,
+    )
+    expect(resources[0]).toMatchObject({ fetchStatus: 'failed', error: 'boom' })
+  })
+
+  it('clears an in-flight reading badge back to not_fetched', () => {
+    const resources = clearInFlightReading([
+      { ...trackedLink, fetchStatus: 'reading' },
+      { ...trackedLink, url: 'https://example.com/b', fetchStatus: 'read', error: '' },
+    ])
+    expect(resources[0]?.fetchStatus).toBe('not_fetched')
+    expect(resources[1]?.fetchStatus).toBe('read')
+  })
+})
+
 describe('applyResearchEvent', () => {
   it('keeps the run open when links arrive, then attaches a late answer and finishes on done', () => {
     let state: ResearchState = running({ stage: 'ranking' })
     state = applyResearchEvent(state, topic, { type: 'result', resources: [link] })
     expect(state).toMatchObject({
       phase: 'running',
-      resources: [link],
+      resources: [trackedLink],
       stage: 'ranking',
     })
     expect(state.phase === 'running' && state.steps.at(-1)?.id).toBe('rank')
 
     state = applyResearchEvent(state, topic, { type: 'status', stage: 'reading' })
+    expect(state).toMatchObject({
+      phase: 'running',
+      resources: [{ ...trackedLink, fetchStatus: 'reading' }],
+    })
     state = applyResearchEvent(state, topic, {
       type: 'read',
       url: link.url,
       ok: true,
       done: 1,
       total: 1,
+      index: 1,
     })
     state = applyResearchEvent(state, topic, { type: 'status', stage: 'writing' })
     state = applyResearchEvent(state, topic, { type: 'answer', answer: summary })
-    expect(state).toMatchObject({ phase: 'running', answer: summary, resources: [link] })
+    expect(state).toMatchObject({
+      phase: 'running',
+      answer: summary,
+      resources: [{ ...trackedLink, fetchStatus: 'read' }],
+    })
 
     state = applyResearchEvent(state, topic, { type: 'done' })
     expect(state).toEqual({
       phase: 'done',
       topic,
       steps: expect.any(Array),
-      resources: [link],
+      resources: [{ ...trackedLink, fetchStatus: 'read' }],
       answer: summary,
     })
   })
@@ -222,7 +302,7 @@ describe('applyResearchEvent', () => {
       phase: 'done',
       topic,
       steps: expect.any(Array),
-      resources: [link],
+      resources: [trackedLink],
     })
     expect('answer' in state && state.answer).toBeFalsy()
   })
@@ -232,7 +312,11 @@ describe('applyResearchEvent', () => {
     state = applyResearchEvent(state, topic, { type: 'result', resources: [link] })
     state = applyResearchEvent(state, topic, { type: 'status', stage: 'reading' })
     state = applyResearchEvent(state, topic, { type: 'status', stage: 'writing' })
-    expect(state).toMatchObject({ phase: 'running', stage: 'writing', resources: [link] })
+    expect(state).toMatchObject({
+      phase: 'running',
+      stage: 'writing',
+      resources: [trackedLink],
+    })
     expect('answer' in state && state.answer).toBeFalsy()
 
     state = applyResearchEvent(state, topic, { type: 'done' })
@@ -240,34 +324,37 @@ describe('applyResearchEvent', () => {
       phase: 'done',
       topic,
       steps: expect.any(Array),
-      resources: [link],
+      resources: [trackedLink],
     })
     expect('answer' in state && state.answer).toBeFalsy()
   })
 
   it('keeps links and shows an error notice when the API fails after result', () => {
-    let state: ResearchState = running({ stage: 'reading', resources: [link] })
+    let state: ResearchState = running({
+      stage: 'reading',
+      resources: [{ ...trackedLink, fetchStatus: 'reading' }],
+    })
     state = applyResearchEvent(state, topic, { type: 'error', code: 'gateway_unreachable' })
     expect(state).toEqual({
       phase: 'error',
       topic,
       steps: [],
       code: 'gateway_unreachable',
-      resources: [link],
+      resources: [trackedLink],
     })
   })
 
   it('keeps a late answer with the links when the API fails after both', () => {
     let state: ResearchState = running({
       stage: 'writing',
-      resources: [link],
+      resources: [trackedLink],
       answer: summary,
     })
     state = applyResearchEvent(state, topic, { type: 'error', code: 'langfuse_error' })
     expect(state).toMatchObject({
       phase: 'error',
       code: 'langfuse_error',
-      resources: [link],
+      resources: [trackedLink],
       answer: summary,
     })
   })
@@ -284,11 +371,11 @@ describe('applyResearchEvent', () => {
 
   it('keeps links on disconnect after result, and errors when no links arrived', () => {
     const withLinks = applyResearchEvent(
-      running({ resources: [link], answer: summary }),
+      running({ resources: [trackedLink], answer: summary }),
       topic,
       { type: 'disconnect' },
     )
-    expect(withLinks).toMatchObject({ phase: 'done', resources: [link], answer: summary })
+    expect(withLinks).toMatchObject({ phase: 'done', resources: [trackedLink], answer: summary })
 
     const withoutLinks = applyResearchEvent(running(), topic, { type: 'disconnect' })
     expect(withoutLinks).toEqual({

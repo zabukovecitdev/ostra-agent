@@ -21,6 +21,25 @@ export type Resource = {
   reason: string
 }
 
+/** Live fetch state for a ranked source, driven by `result` and `read` events. */
+export type FetchStatus = 'reading' | 'read' | 'failed' | 'skipped_video' | 'not_fetched'
+
+/** A ranked source with its crawl/fetch status for the sources sidebar. */
+export type TrackedResource = Resource & {
+  fetchStatus: FetchStatus
+  /** Crawl failure message from a `read` event, when present. */
+  error: string
+}
+
+/** Initial sidebar status for each ranked link. Videos are never crawled. */
+export function trackResources(resources: Resource[]): TrackedResource[] {
+  return resources.map((resource) => ({
+    ...resource,
+    fetchStatus: resource.kind === 'video' ? 'skipped_video' : 'not_fetched',
+    error: '',
+  }))
+}
+
 /** Opening text of the final answer, with 1-based source indexes. */
 export type Overview = {
   text: string
@@ -60,16 +79,16 @@ export type ResearchState =
       done: number
       total: number
       steps: Step[]
-      resources?: Resource[]
+      resources?: TrackedResource[]
       answer?: Answer
     }
-  | { phase: 'done'; topic: string; steps: Step[]; resources: Resource[]; answer?: Answer }
+  | { phase: 'done'; topic: string; steps: Step[]; resources: TrackedResource[]; answer?: Answer }
   | {
       phase: 'error'
       topic: string
       steps: Step[]
       code: ErrorCode
-      resources?: Resource[]
+      resources?: TrackedResource[]
       answer?: Answer
     }
 
@@ -80,7 +99,16 @@ export type ResearchEvent =
   | { type: 'plan'; queries: string[] }
   | { type: 'search'; query: string; hits: number; done: number; total: number }
   | { type: 'result'; resources: Resource[] }
-  | { type: 'read'; url: string; ok: boolean; done: number; total: number }
+  | {
+      type: 'read'
+      url: string
+      ok: boolean
+      done: number
+      total: number
+      /** 1-based ranked index when the API sends it. */
+      index?: number
+      error?: string
+    }
   | { type: 'answer'; answer: Answer }
   | { type: 'error'; code: ErrorCode }
   | { type: 'disconnect' }
@@ -127,6 +155,24 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
       if (event.stage === 'searching') {
         return { ...state, stage: event.stage, done: 0 }
       }
+      if (event.stage === 'reading') {
+        return {
+          ...state,
+          stage: event.stage,
+          done: 0,
+          total: 0,
+          resources: state.resources ? markNextReading(state.resources) : state.resources,
+        }
+      }
+      if (event.stage === 'writing' && state.resources) {
+        return {
+          ...state,
+          stage: event.stage,
+          done: 0,
+          total: 0,
+          resources: clearInFlightReading(state.resources),
+        }
+      }
       return { ...state, stage: event.stage, done: 0, total: 0 }
     case 'topics': {
       if (state.phase !== 'running') return state
@@ -163,7 +209,7 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
       if (state.phase !== 'running') return state
       return {
         ...state,
-        resources: event.resources,
+        resources: trackResources(event.resources),
         steps: [...state.steps, { id: 'rank', label: t.steps.pickedLinks(event.resources.length) }],
       }
     case 'read':
@@ -172,6 +218,9 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
         ...state,
         done: event.done,
         total: event.total,
+        resources: state.resources
+          ? applyReadStatus(state.resources, event, state.stage === 'reading')
+          : state.resources,
         steps: [
           ...state.steps,
           {
@@ -203,9 +252,57 @@ function finishWithResources(
     phase: 'done',
     topic,
     steps: state.steps,
-    resources: state.resources!,
+    resources: clearInFlightReading(state.resources!),
     ...(state.answer ? { answer: state.answer } : {}),
   }
+}
+
+/** Marks the first crawlable unread source as in-flight. */
+export function markNextReading(resources: TrackedResource[]): TrackedResource[] {
+  const next = resources.findIndex((resource) => resource.fetchStatus === 'not_fetched')
+  if (next < 0) return resources
+  return resources.map((resource, i) =>
+    i === next ? { ...resource, fetchStatus: 'reading' } : resource,
+  )
+}
+
+/** Drops a transient `reading` badge once the run leaves the reading stage. */
+export function clearInFlightReading(resources: TrackedResource[]): TrackedResource[] {
+  return resources.map((resource) =>
+    resource.fetchStatus === 'reading' ? { ...resource, fetchStatus: 'not_fetched' } : resource,
+  )
+}
+
+/**
+ * Applies one `read` event to ranked sources.
+ * Prefers a valid 1-based `index`, then falls back to matching `url`.
+ */
+export function applyReadStatus(
+  resources: TrackedResource[],
+  event: Extract<ResearchEvent, { type: 'read' }>,
+  continueReading: boolean,
+): TrackedResource[] {
+  const byIndex =
+    typeof event.index === 'number' &&
+    Number.isInteger(event.index) &&
+    event.index >= 1 &&
+    event.index <= resources.length
+      ? event.index - 1
+      : -1
+  const index = byIndex >= 0 ? byIndex : resources.findIndex((resource) => resource.url === event.url)
+  if (index < 0) return resources
+
+  const error = typeof event.error === 'string' ? event.error : ''
+  const updated = resources.map((resource, i) => {
+    if (i !== index) return resource
+    if (resource.fetchStatus === 'skipped_video') return resource
+    return {
+      ...resource,
+      fetchStatus: event.ok ? ('read' as const) : ('failed' as const),
+      error: event.ok ? '' : error,
+    }
+  })
+  return continueReading ? markNextReading(updated) : updated
 }
 
 function failWithNotice(state: ResearchState, topic: string, code: ErrorCode): Extract<ResearchState, { phase: 'error' }> {
@@ -216,7 +313,7 @@ function failWithNotice(state: ResearchState, topic: string, code: ErrorCode): E
       topic,
       steps,
       code,
-      resources: state.resources,
+      resources: clearInFlightReading(state.resources),
       ...(state.answer ? { answer: state.answer } : {}),
     }
   }
@@ -339,7 +436,14 @@ export function useResearch(maxLinks = 10) {
       })
 
       source.addEventListener('read', (e) => {
-        const payload = readEventData(e) as { url?: string; ok?: boolean; done?: number; total?: number } | null
+        const payload = readEventData(e) as {
+          url?: string
+          ok?: boolean
+          done?: number
+          total?: number
+          index?: number
+          error?: string
+        } | null
         if (!payload || typeof payload.url !== 'string') return
         if (typeof payload.ok !== 'boolean' || typeof payload.done !== 'number' || typeof payload.total !== 'number') {
           return
@@ -350,6 +454,8 @@ export function useResearch(maxLinks = 10) {
           ok: payload.ok,
           done: payload.done,
           total: payload.total,
+          ...(typeof payload.index === 'number' ? { index: payload.index } : {}),
+          ...(typeof payload.error === 'string' ? { error: payload.error } : {}),
         })
       })
 

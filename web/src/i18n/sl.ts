@@ -82,6 +82,15 @@ export const sl: Messages = {
       other: 'Prikaži vseh {n} virov',
     }),
   showFewerSources: 'Prikaži manj virov',
+  sourcesPanelLabel: 'Viri',
+  closeSources: 'Zapri vire',
+  fetchStatus: {
+    reading: 'Berem',
+    read: 'Prebrano',
+    failed: 'Ni uspelo',
+    skipped_video: 'Video',
+    not_fetched: 'Ni pridobljeno',
+  },
   tryThisLabel: 'Poskusi to',
   completedSteps: (n) =>
     plural('sl', n, {

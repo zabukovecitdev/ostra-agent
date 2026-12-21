@@ -82,6 +82,18 @@ export type Messages = {
   showAllSources: (n: number) => string
   /** Collapse the source list back to the first few rows. */
   showFewerSources: string
+  /** Accessible name for the sources sidebar / drawer. */
+  sourcesPanelLabel: string
+  /** Close control for the narrow-screen sources drawer. */
+  closeSources: string
+  /** Per-source fetch status pills in the sources sidebar. */
+  fetchStatus: {
+    reading: string
+    read: string
+    failed: string
+    skipped_video: string
+    not_fetched: string
+  }
   tryThisLabel: string
   /** Compact line after a run finishes: how many progress steps are hidden. */
   completedSteps: (n: number) => string

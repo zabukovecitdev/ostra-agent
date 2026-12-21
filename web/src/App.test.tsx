@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { t } from '@/i18n'
-import type { Answer, ResearchState, Resource } from '@/lib/research'
+import { trackResources, type Answer, type ResearchState, type Resource } from '@/lib/research'
+import { SourcesSidebar } from '@/components/SourcesSidebar'
 
 const useResearchMock = vi.fn()
 
@@ -20,36 +21,37 @@ vi.mock('@/lib/research', async () => {
 import App, {
   GuideStepCard,
   GuideView,
-  Results,
-  SOURCE_PREVIEW_COUNT,
   StatusLogBar,
   Steps,
   clampGuideStep,
   guideArrowDelta,
-  sourcesExpandedForCite,
 } from './App'
 
 afterEach(() => {
   cleanup()
 })
 
-const resource: Resource = {
+const resourceBase: Resource = {
   url: 'https://example.com/docs',
   title: 'Docs',
   kind: 'documentation',
   reason: 'Official docs',
 }
 
-function manyResources(count: number): Resource[] {
-  return Array.from({ length: count }, (_, i) => ({
-    url: `https://example.com/page-${i + 1}`,
-    title:
-      i === 2
-        ? 'Long title with 非同期ランタイム detail that should clamp to two lines in the compact list'
-        : `Source ${i + 1}`,
-    kind: 'documentation' as const,
-    reason: `Reason for source ${i + 1} should stay out of the compact row`,
-  }))
+const resource = trackResources([resourceBase])[0]!
+
+function manyResources(count: number) {
+  return trackResources(
+    Array.from({ length: count }, (_, i) => ({
+      url: `https://example.com/page-${i + 1}`,
+      title:
+        i === 2
+          ? 'Long title with 非同期ランタイム detail that should clamp to two lines in the compact list'
+          : `Source ${i + 1}`,
+      kind: 'documentation' as const,
+      reason: `Reason for source ${i + 1} should stay out of the compact row`,
+    })),
+  )
 }
 
 const finishedSteps = [
@@ -375,8 +377,14 @@ describe('App static markup', () => {
     expect(html).toContain('Docs')
   })
 
-  it('shows a compact source list with badges and hides long descriptions', () => {
-    const resources = manyResources(SOURCE_PREVIEW_COUNT + 2)
+  it('shows sources in the sidebar with fetch status pills and an external link control', () => {
+    const resources = manyResources(3).map((item, i) =>
+      i === 0
+        ? { ...item, fetchStatus: 'read' as const }
+        : i === 1
+          ? { ...item, fetchStatus: 'failed' as const, error: 'timeout' }
+          : { ...item, fetchStatus: 'not_fetched' as const },
+    )
     mockState({
       phase: 'done',
       topic: 'what is tokio',
@@ -386,15 +394,20 @@ describe('App static markup', () => {
     })
     const html = renderApp()
     expect(html).toContain(`>${t.sourcesHeading(resources.length)}</h2>`)
-    expect(html).toContain(t.showAllSources(resources.length))
+    expect(html).toContain('id="sources-sidebar"')
+    expect(html).toContain(t.sourcesHeading(resources.length))
     expect(html).toContain('Source 1')
-    expect(html).toContain(`source-${SOURCE_PREVIEW_COUNT}`)
-    expect(html).not.toContain(`source-${SOURCE_PREVIEW_COUNT + 1}`)
+    expect(html).toContain('id="source-3"')
     expect(html).not.toContain('Reason for source')
     expect(html).toContain('title="Long title with 非同期ランタイム')
     expect(html).toContain('line-clamp-2')
     expect(html).toContain('example.com')
     expect(html).toContain(t.kinds.documentation)
+    expect(html).toContain(t.fetchStatus.read)
+    expect(html).toContain(t.fetchStatus.failed)
+    expect(html).toContain(t.fetchStatus.not_fetched)
+    expect(html).toContain('↗')
+    expect(html).toContain(t.opensInNewTab)
   })
 })
 
@@ -470,69 +483,52 @@ describe('Status log disclosure', () => {
   })
 })
 
-describe('Results disclosure', () => {
-  it('expands and collapses the source list past the preview count', () => {
-    const resources = manyResources(8)
-    const collapsed = renderToStaticMarkup(
-      createElement(Results, {
-        resources,
-        highlight: null,
-        expanded: false,
-        onExpandedChange: () => {},
-      }),
-    )
-    expect(collapsed).toContain(t.showAllSources(8))
-    expect(collapsed).toContain('id="source-5"')
-    expect(collapsed).not.toContain('id="source-6"')
-    expect(collapsed).toContain('aria-expanded="false"')
-    expect(collapsed).toContain('aria-controls="source-list"')
-    expect(collapsed).toContain('id="source-list"')
-    expect(collapsed).toContain('border-t')
-
-    const expanded = renderToStaticMarkup(
-      createElement(Results, {
-        resources,
-        highlight: null,
-        expanded: true,
-        onExpandedChange: () => {},
-      }),
-    )
-    expect(expanded).toContain(t.showFewerSources)
-    expect(expanded).toContain('id="source-8"')
-    expect(expanded).toContain('aria-expanded="true"')
-    // Expanded rows stay visible immediately — no staggered fade-up on each row.
-    expect(expanded).not.toMatch(/id="source-8"[^>]*fade-up/)
-  })
-
-  it('hides the show-all control when there are exactly five sources', () => {
-    const resources = manyResources(SOURCE_PREVIEW_COUNT)
+describe('Sources sidebar', () => {
+  it('renders every source with status pills and a separate external link', () => {
+    const resources = manyResources(3)
     const html = renderToStaticMarkup(
-      createElement(Results, {
+      createElement(SourcesSidebar, {
         resources,
         highlight: null,
-        expanded: false,
-        onExpandedChange: () => {},
+        variant: 'dock',
       }),
     )
-    expect(html).toContain('id="source-5"')
-    expect(html).not.toContain(t.showAllSources(SOURCE_PREVIEW_COUNT))
-    expect(html).not.toContain('aria-expanded')
+    expect(html).toContain('id="sources-sidebar"')
+    expect(html).toContain('id="source-1"')
+    expect(html).toContain('id="source-3"')
+    expect(html).toContain(t.fetchStatus.not_fetched)
+    expect(html).toContain('↗')
+    expect(html).toContain(t.opensInNewTab)
+    expect(html).toContain('target="_blank"')
   })
 
-  it('knows which citation indexes need the compact list to open', () => {
-    expect(sourcesExpandedForCite(5)).toBe(false)
-    expect(sourcesExpandedForCite(6)).toBe(true)
-    expect(sourcesExpandedForCite(8)).toBe(true)
+  it('opens a narrow-screen drawer with backdrop and Escape close', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const resources = manyResources(2)
+    render(
+      createElement(SourcesSidebar, {
+        resources,
+        highlight: null,
+        variant: 'drawer',
+        open: true,
+        onClose,
+      }),
+    )
+    expect(document.getElementById('sources-drawer')).not.toBeNull()
+    expect(screen.getAllByLabelText(t.closeSources).length).toBeGreaterThan(0)
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalled()
   })
 })
 
-describe('citation click opens hidden sources', () => {
+describe('citation click highlights sidebar sources', () => {
   beforeEach(() => {
     useResearchMock.mockReset()
     Element.prototype.scrollIntoView = vi.fn()
   })
 
-  it('opens the list and shows source 8 when that citation pill is clicked', async () => {
+  it('keeps all sources available and highlights source 8 when that citation pill is clicked', async () => {
     const user = userEvent.setup()
     const resources = manyResources(8)
     mockState({
@@ -550,14 +546,10 @@ describe('citation click opens hidden sources', () => {
 
     render(createElement(App))
 
-    expect(document.getElementById('source-8')).toBeNull()
-    expect(screen.getByRole('button', { name: t.showAllSources(8) })).toBeTruthy()
-
-    await user.click(screen.getByRole('button', { name: t.citationLabel(8) }))
-
     expect(document.getElementById('source-8')).not.toBeNull()
-    expect(screen.getByRole('button', { name: t.showFewerSources })).toBeTruthy()
-    expect(screen.getByText('Source 8')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: t.citationLabel(8) }))
+    expect(screen.getAllByText('Source 8').length).toBeGreaterThan(0)
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
   })
 })
 
@@ -574,8 +566,7 @@ describe('Progress remount on search', () => {
     next_topics: [] as string[],
   }
 
-  it('keeps the expanded source list when a run goes from running to done', async () => {
-    const user = userEvent.setup()
+  it('keeps sidebar sources when a run goes from running to done', () => {
     const resources = manyResources(8)
     const start = vi.fn()
     const runningState: ResearchState = {
@@ -598,20 +589,14 @@ describe('Progress remount on search', () => {
 
     useResearchMock.mockReturnValue({ state: runningState, start, reset: vi.fn() })
     const { rerender } = render(createElement(App))
-
-    await user.click(screen.getByRole('button', { name: t.showAllSources(8) }))
     expect(document.getElementById('source-8')).not.toBeNull()
-    expect(screen.getByRole('button', { name: t.showFewerSources })).toBeTruthy()
 
     useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
     rerender(createElement(App))
-
-    // Progress must not remount when the run settles, or expand state is lost.
     expect(document.getElementById('source-8')).not.toBeNull()
-    expect(screen.getByRole('button', { name: t.showFewerSources })).toBeTruthy()
   })
 
-  it('collapses sources again after a repeated search for the same topic', async () => {
+  it('resets the sources drawer after a repeated search for the same topic', async () => {
     const user = userEvent.setup()
     const resources = manyResources(8)
     const start = vi.fn()
@@ -626,8 +611,8 @@ describe('Progress remount on search', () => {
     useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
     const { rerender } = render(createElement(App))
 
-    await user.click(screen.getByRole('button', { name: t.showAllSources(8) }))
-    expect(document.getElementById('source-8')).not.toBeNull()
+    await user.click(screen.getByRole('button', { name: t.sourcesHeading(8) }))
+    expect(document.getElementById('sources-drawer')).not.toBeNull()
 
     await user.type(screen.getByLabelText(t.topicLabel), 'what is tokio')
     await user.click(screen.getByRole('button', { name: t.search }))
@@ -646,12 +631,11 @@ describe('Progress remount on search', () => {
       reset: vi.fn(),
     })
     rerender(createElement(App))
+    expect(document.getElementById('sources-drawer')).toBeNull()
 
     useResearchMock.mockReturnValue({ state: doneState, start, reset: vi.fn() })
     rerender(createElement(App))
-
-    expect(document.getElementById('source-8')).toBeNull()
-    expect(screen.getByRole('button', { name: t.showAllSources(8) })).toBeTruthy()
+    expect(document.getElementById('source-8')).not.toBeNull()
   })
 })
 
