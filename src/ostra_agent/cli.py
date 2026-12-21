@@ -8,10 +8,13 @@ from rich.logging import RichHandler
 
 
 def main() -> int:
-    """Runs the research agent from the command line and prints the links.
+    """Runs the research agent from the command line and prints the answer and links.
 
-    Logs go to stderr, so the JSON output on stdout stays valid. The agent's own progress
-    shows by default. The `-v` flag also shows the logs of the libraries.
+    When page notes exist, the guide or summary is printed first, then the ranked links.
+    With `--json`, stdout stays a JSON array of resources so existing consumers keep
+    working. The written answer is printed only in the text output. Logs go to stderr,
+    so the JSON output on stdout stays valid. The `-v` flag also shows the logs of the
+    libraries.
 
     Settings are loaded after the arguments are parsed, so `--help` works without a
     configured environment. A gateway or Langfuse failure prints one line and returns 1.
@@ -30,7 +33,7 @@ def main() -> int:
         default=None,
         help="How many links to return (default: $RESEARCH_MAX_LINKS)",
     )
-    parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
+    parser.add_argument("--json", action="store_true", help="Print a JSON array of resources")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -55,9 +58,9 @@ def main() -> int:
     max_links = settings.max_links if args.max_links is None else args.max_links
     try:
         # Inside the try: importing the graph connects to Postgres when DATABASE_URL is set.
-        from ostra_agent.graph import research
+        from ostra_agent.graph import research_run
 
-        resources = research(args.topic, max_links)
+        resources, answer = research_run(args.topic, max_links)
         flush()
     except UserFacingError as error:
         print(error, file=sys.stderr)
@@ -83,12 +86,44 @@ def main() -> int:
         json.dump([resource.model_dump() for resource in resources], sys.stdout, indent=2)
         print()
         return 0
+    if answer is not None:
+        print_answer(answer)
     if not resources:
         print("No results found.", file=sys.stderr)
         return 1
     for number, resource in enumerate(resources, 1):
         print(f"{number}. [{resource.kind}] {resource.title}\n   {resource.url}\n   {resource.reason}\n")
     return 0
+
+
+def print_answer(answer: object) -> None:
+    """Prints a guide or summary to stdout, before the link list.
+
+    Args:
+        answer: The cleaned Answer from the write_answer step.
+    """
+    from ostra_agent.models import Answer
+
+    if not isinstance(answer, Answer):
+        return
+    print(answer.overview.text)
+    if answer.overview.sources:
+        indexes = ", ".join(str(index) for index in answer.overview.sources)
+        print(f"Sources: {indexes}")
+    print()
+    if answer.format == "guide":
+        for number, step in enumerate(answer.steps, 1):
+            print(f"{number}. {step.title}")
+            print(f"   {step.explanation}")
+            if step.try_this:
+                print(f"   Try this: {step.try_this}")
+            if step.sources:
+                indexes = ", ".join(str(index) for index in step.sources)
+                print(f"   Sources: {indexes}")
+            print()
+    if answer.next_topics:
+        print("Next topics: " + "; ".join(answer.next_topics))
+        print()
 
 
 if __name__ == "__main__":

@@ -38,3 +38,77 @@ class Selection(BaseModel):
     """The model's answer for the rank step: the candidates it picked, best first."""
 
     picks: list[Pick]
+
+
+class FetchedSource(BaseModel):
+    """One ranked page read as Markdown through ostra-crawler.
+
+    `index` is the 1-based position of the resource in the ranked list, so later steps can
+    cite the same number the user sees in the link list. When the crawl fails, `error` is set
+    and `markdown` is empty.
+    """
+
+    index: int
+    url: str
+    title: str
+    markdown: str = ""
+    error: str = ""
+
+
+class NotesContent(BaseModel):
+    """The model's answer for one page: short notes without the source index.
+
+    List length is not limited here. The extract step keeps at most five items per list.
+    """
+
+    summary: str = Field(description="One or two sentences on what the page covers.")
+    key_points: list[str] = Field(description="Up to five important facts or ideas.")
+    steps: list[str] = Field(description="Up to five practical steps, if any.")
+    pitfalls: list[str] = Field(description="Up to five warnings or common mistakes, if any.")
+
+
+class PageNotes(BaseModel):
+    """Short notes from one fetched page, kept with the ranked source index.
+
+    `index` matches `FetchedSource.index`. The extract step sets it after the model returns
+    `NotesContent`. Each list holds at most five items.
+    """
+
+    index: int
+    summary: str
+    key_points: list[str]
+    steps: list[str]
+    pitfalls: list[str]
+
+
+class Overview(BaseModel):
+    """Opening text of the final answer, with source citations by index."""
+
+    text: str = Field(description="Intro for a guide, or 2-4 sentences for a summary. Never empty.")
+    sources: list[int] = Field(description="At least one 1-based index of a page note cited in the overview.")
+
+
+class GuideStep(BaseModel):
+    """One step in a learning guide, with source citations by index."""
+
+    title: str = Field(description="Short step title.")
+    explanation: str = Field(description="What to learn or do in this step.")
+    try_this: str = Field(default="", description="Optional short practice tip.")
+    sources: list[int] = Field(description="At least one 1-based index of a page note cited in this step.")
+
+
+class Answer(BaseModel):
+    """The model's final answer from all page notes: a guide or a short summary."""
+
+    format: Literal["guide", "summary"] = Field(
+        description="guide for how-to or learn queries; summary for short what-is queries."
+    )
+    overview: Overview
+    steps: list[GuideStep] = Field(
+        default_factory=list,
+        description="3-7 steps for a guide; empty for a summary.",
+    )
+    next_topics: list[str] = Field(
+        default_factory=list,
+        description="Related topics to learn next.",
+    )

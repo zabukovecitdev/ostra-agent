@@ -30,17 +30,38 @@ export type ResourceKind = 'documentation' | 'tutorial' | 'article' | 'course' |
 export type Messages = {
   pageTitle: string
   pageDescription: string
+  /** Product name shown in the top header, e.g. "Ostra". */
+  brandName: string
+  /** Accessible name for the language switcher. */
+  languageLabel: string
+  /** Short names for each UI language in the switcher. */
+  languageNames: { en: string; sl: string; de: string; es: string }
   topicLabel: string
   placeholder: string
   search: string
   searching: string
   intro: string
+  /** Status-bar toggle while a run is open: "Log · N". */
+  logToggle: (n: number) => string
+  /** Finished status-bar button to open the research log. */
+  showLog: string
+  /** Finished status-bar button to hide the research log. */
+  hideLog: string
+  /** Accessible name for the pinned status / log bar. */
+  statusBarLabel: string
+  /** Concise finished-run summary in the status bar. */
+  runSummary: (steps: number, sources: number) => string
+  /** Short status-bar label when a run ends in error. */
+  runFailed: string
   stages: {
     exploring: string
     planning: string
     searching: string
     searchingProgress: (done: number, total: number) => string
     ranking: string
+    reading: string
+    readingProgress: (done: number, total: number) => string
+    writing: string
   }
   steps: {
     relatedTopics: (n: number) => string
@@ -48,8 +69,71 @@ export type Messages = {
     searched: (query: string) => string
     results: (n: number) => string
     pickedLinks: (n: number) => string
+    readPage: (host: string) => string
+    readOk: string
+    readFailed: string
   }
   relatedTopicsLabel: string
+  nextTopicsLabel: string
+  sourcesLabel: string
+  /** Section heading with the source count, e.g. "Sources · 10". */
+  sourcesHeading: (n: number) => string
+  /** Expand the compact source list past the first few rows. */
+  showAllSources: (n: number) => string
+  /** Collapse the source list back to the first few rows. */
+  showFewerSources: string
+  /** Accessible name for the sources sidebar / drawer. */
+  sourcesPanelLabel: string
+  /** Close control for the narrow-screen sources drawer. */
+  closeSources: string
+  /** Per-source fetch status pills in the sources sidebar. */
+  fetchStatus: {
+    reading: string
+    read: string
+    failed: string
+    skipped_video: string
+    not_fetched: string
+  }
+  /** Center-pane control to leave the source viewer and return to the guide. */
+  backToGuide: string
+  /** Center-pane control to leave the source viewer and return to the summary. */
+  backToSummary: string
+  /** Copy crawled Markdown to the clipboard. */
+  copyMarkdown: string
+  /** Brief confirmation after a successful copy. */
+  copied: string
+  /** Open the original source URL. */
+  openOriginal: string
+  sourceFailedTitle: string
+  sourceFailedFallback: string
+  sourceSkippedVideo: string
+  sourceNotFetched: string
+  /** Read succeeded but crawled Markdown was empty / whitespace-only. */
+  sourceEmptyMarkdown: string
+  sourceReading: string
+  tryThisLabel: string
+  /** Compact line after a run finishes: how many progress steps are hidden. */
+  completedSteps: (n: number) => string
+  /** Screen-reader / button hint when the finished log is collapsed. */
+  expandSteps: string
+  /** Screen-reader / button hint when the finished log is expanded. */
+  collapseSteps: string
+  /** Segmented control: show one guide step at a time. */
+  oneStep: string
+  /** Segmented control: show every guide step stacked. */
+  allSteps: string
+  /** Accessible name for the one-step / all-steps control group. */
+  guideViewLabel: string
+  /** One-step progress, e.g. "Step 2 of 6". */
+  stepOf: (current: number, total: number) => string
+  /** All-steps count, e.g. "6 steps". */
+  stepsCount: (n: number) => string
+  previousStep: string
+  nextStep: string
+  /** Accessible name for a step-dot control. */
+  goToStep: (n: number) => string
+  citationLabel: (n: number) => string
+  searchTopic: (topic: string) => string
   kinds: Record<ResourceKind, string>
   somethingWentWrong: string
   closeToast: string

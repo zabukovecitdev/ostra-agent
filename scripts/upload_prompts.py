@@ -23,10 +23,12 @@ from langfuse.api.core import ApiError
 from ostra_agent.config import settings
 from ostra_agent.errors import langfuse_connection_failure
 from ostra_agent.prompts import (
+    EXTRACT_NOTES_PROMPT_NAME,
     PLAN_PROMPT_NAME,
     PROMPT_LABEL,
     RANK_PROMPT_NAME,
     RELATED_TOPICS_PROMPT_NAME,
+    WRITE_ANSWER_PROMPT_NAME,
 )
 from ostra_agent.tracing import start_langfuse
 
@@ -80,9 +82,46 @@ Prefer official docs, reputable authors and in-depth guides.
 Skip spam, SEO listicles, paywalled pages, login pages, and near duplicates.
 Order them best first, and refer to each one only by its index."""
 
+EXTRACT_NOTES_TEXT = """You extract short learning notes from one web page.
+The learner's topic: {{topic}}
+Page title: {{title}}
+Page URL: {{url}}
+
+Page Markdown (may be cut short):
+{{markdown}}
+
+Write clean notes that help someone learn this topic from this page alone.
+Rules:
+- summary: one or two short sentences on what the page covers.
+- key_points: up to 5 important facts or ideas (empty list if none).
+- steps: up to 5 practical steps the page teaches (empty list if none).
+- pitfalls: up to 5 warnings or common mistakes (empty list if none).
+- Prefer concrete, useful wording. Drop ads, navigation, and fluff.
+- Output only JSON matching the given schema."""
+
+WRITE_ANSWER_TEXT = """You write the final learning answer from short notes about web pages.
+The learner's topic: {{topic}}
+
+Page notes (each block starts with its source index; cite only these indexes):
+{{notes}}
+
+Choose the format:
+- "guide" when the topic is a how-to or learn request (learn X, how to X, get started with X).
+  Write 3 to 7 steps. Each step has title, explanation, optional try_this, and sources.
+- "summary" when the topic is a short what-is or definition request.
+  Write an overview of 2 to 4 sentences and no steps.
+
+Rules:
+- overview.text: short intro for a guide, or the full summary for a summary. Never leave it empty.
+- overview.sources: cite at least one 1-based index from the notes above.
+- Each guide step's sources: cite at least one 1-based index from the notes above.
+- Only use indexes that appear in the notes. Prefer the most relevant ones.
+- next_topics: a few related things to learn next (empty list if none).
+- Output only JSON matching the given schema."""
+
 
 def main() -> None:
-    """Creates the three prompts in Langfuse and marks them for production.
+    """Creates the starting prompts in Langfuse and marks them for production.
 
     A wrong Langfuse URL prints one line and exits with status 1. Run this on the host:
     the script is not in the Docker image.
@@ -95,7 +134,7 @@ def main() -> None:
 
 
 def upload(force: bool) -> None:
-    """Uploads the three starting prompts, skipping ones Langfuse already has.
+    """Uploads the starting prompts, skipping ones Langfuse already has.
 
     Args:
         force: When True, upload again and move the `production` label.
@@ -105,6 +144,8 @@ def upload(force: bool) -> None:
         (RELATED_TOPICS_PROMPT_NAME, RELATED_TOPICS_TEXT),
         (PLAN_PROMPT_NAME, PLAN_TEXT),
         (RANK_PROMPT_NAME, RANK_TEXT),
+        (EXTRACT_NOTES_PROMPT_NAME, EXTRACT_NOTES_TEXT),
+        (WRITE_ANSWER_PROMPT_NAME, WRITE_ANSWER_TEXT),
     ]
     for name, text in prompts:
         if not force and prompt_exists(langfuse, name):

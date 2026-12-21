@@ -53,11 +53,21 @@ def test_empty_values_use_defaults(monkeypatch):
     assert settings.search_providers == ["searxng", "duckduckgo"]
     assert settings.searxng_url is None
     assert settings.max_links == 10
+    assert settings.max_sources == 5
+    assert settings.max_parallel_fetches == 3
+    assert settings.max_page_chars == 15000
     assert settings.gateway_model == "ollama:qwen3.5:9b"
     assert settings.gateway_timeout == 120
     assert settings.database_url is None
     assert settings.environment == "local"
     assert settings.user_id == "local"
+
+
+def test_max_parallel_fetches_cannot_exceed_crawler_limit(monkeypatch):
+    monkeypatch.setenv("RESEARCH_MAX_PARALLEL_FETCHES", "6")
+
+    with pytest.raises(ValidationError, match="less than or equal to 5"):
+        Settings()
 
 
 def test_deprecated_ll_names_still_work(monkeypatch):

@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from ostra_agent.config import settings
 from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
 from ostra_agent.graph import new_run_config, research_graph
-from ostra_agent.nodes import ResearchInput
+from ostra_agent.nodes import ResearchInput, pages_to_fetch
 
 log = logging.getLogger(__name__)
 
@@ -30,8 +30,14 @@ def research_stream(
     """Streams the progress of one research run as Server-Sent Events.
 
     The events arrive in this order: status, topics, status, plan, status, one search event
-    per query, status, result, done. An error event replaces the rest when a step fails.
-    The done event is always last. The response headers stop proxies from holding the events back.
+    per query, status, result, then when ostra-crawler is set and at least one non-video page
+    is available to read a reading status and one read event per page, then when notes exist
+    a writing status, then an answer event only when writing produced a usable answer, then
+    done.
+    Each `read` event includes the ranked `index`, the full crawled `markdown` text (not
+    capped by `RESEARCH_MAX_PAGE_CHARS`), and `error` when the fetch failed.
+    An error event replaces the rest when a step fails. The done event is always last.
+    The response headers stop proxies from holding the events back.
 
     Args:
         topic: What the user wants to learn about.
@@ -83,33 +89,112 @@ def research_events(topic: str, max_links: int) -> Iterator[str]:
         Formatted Server-Sent Event messages.
     """
     yield sse("status", {"stage": "exploring"})
-    total = 0
-    done = 0
+    progress = {"total": 0, "done": 0}
     try:
         start: ResearchInput = {"topic": topic, "max_links": max_links}
-        for update in research_graph.stream(start, config=new_run_config(), stream_mode="updates"):
-            for step, step_output in update.items():
-                output = step_output or {}
-                if step == "expand_topics":
-                    yield sse("topics", {"related": output.get("related_topics", [])})
-                    yield sse("status", {"stage": "planning"})
-                elif step == "plan":
-                    total = len(output["queries"])
-                    yield sse("plan", {"queries": output["queries"]})
-                    yield sse("status", {"stage": "searching"})
-                elif step == "search":
-                    done += 1
-                    query = output["searched"][0]
-                    progress = {"query": query, "hits": len(output["hits"]), "done": done, "total": total}
-                    yield sse("search", progress)
-                    if done == total:
-                        yield sse("status", {"stage": "ranking"})
-                elif step == "rank":
-                    resources = [resource.model_dump() for resource in output["resources"]]
-                    yield sse("result", {"resources": resources})
+        for chunk in research_graph.stream(start, config=new_run_config(), stream_mode=["updates", "custom"]):
+            mode, payload = chunk
+            if mode == "custom":
+                if isinstance(payload, dict):
+                    yield from custom_events(payload)
+                continue
+            if not isinstance(payload, dict):
+                continue
+            for step, step_output in payload.items():
+                yield from step_events(step, step_output or {}, progress)
     except Exception as error:
         yield error_event(topic, error)
     yield sse("done", {})
+
+
+def custom_events(payload: dict[str, Any]) -> Iterator[str]:
+    """Turns a custom stream chunk from the graph into SSE messages.
+
+    For `read` events, `markdown` is the full crawled Markdown text from ostra-crawler as
+    stored on the fetched source. This API does not cap it with `RESEARCH_MAX_PAGE_CHARS`
+    (that limit applies only later when notes are extracted for the model). On failure,
+    `markdown` is empty and `error` holds the reason. Older clients can ignore the new
+    `index`, `markdown`, and `error` fields.
+
+    Args:
+        payload: The custom chunk written by a graph step.
+
+    Yields:
+        Formatted Server-Sent Event messages for that chunk.
+    """
+    if payload.get("event") == "read":
+        yield sse(
+            "read",
+            {
+                "index": payload["index"],
+                "url": payload["url"],
+                "ok": payload["ok"],
+                "done": payload["done"],
+                "total": payload["total"],
+                "markdown": payload.get("markdown", ""),
+                "error": payload.get("error", ""),
+            },
+        )
+
+
+def step_events(step: str, output: dict[str, Any], progress: dict[str, int]) -> Iterator[str]:
+    """Turns one finished graph step into SSE messages.
+
+    Args:
+        step: The graph step name.
+        output: The values the step returned.
+        progress: Mutable search counters with keys `total` and `done`.
+
+    Yields:
+        Formatted Server-Sent Event messages for that step.
+    """
+    if step == "expand_topics":
+        yield sse("topics", {"related": output.get("related_topics", [])})
+        yield sse("status", {"stage": "planning"})
+    elif step == "plan":
+        progress["total"] = len(output["queries"])
+        yield sse("plan", {"queries": output["queries"]})
+        yield sse("status", {"stage": "searching"})
+    elif step == "search":
+        progress["done"] += 1
+        query = output["searched"][0]
+        yield sse(
+            "search",
+            {
+                "query": query,
+                "hits": len(output["hits"]),
+                "done": progress["done"],
+                "total": progress["total"],
+            },
+        )
+        if progress["done"] == progress["total"]:
+            yield sse("status", {"stage": "ranking"})
+    elif step == "rank":
+        resources = output["resources"]
+        yield sse("result", {"resources": [resource.model_dump() for resource in resources]})
+        if settings.ostra_crawler_mcp_url and pages_to_fetch(resources, settings.max_sources):
+            yield sse("status", {"stage": "reading"})
+    elif step in ("extract_notes", "write_answer"):
+        yield from answer_stage_events(step, output)
+
+
+def answer_stage_events(step: str, output: dict[str, Any]) -> Iterator[str]:
+    """Turns extract_notes and write_answer updates into SSE messages.
+
+    Args:
+        step: The graph step name.
+        output: The values the step returned.
+
+    Yields:
+        A writing status when notes exist, then an answer event when one was written.
+    """
+    if step == "extract_notes":
+        if output.get("page_notes"):
+            yield sse("status", {"stage": "writing"})
+        return
+    answer = output.get("answer")
+    if answer is not None:
+        yield sse("answer", answer.model_dump())
 
 
 def error_event(topic: str, error: BaseException) -> str:

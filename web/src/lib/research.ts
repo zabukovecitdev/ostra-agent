@@ -21,18 +21,356 @@ export type Resource = {
   reason: string
 }
 
-export type Stage = 'exploring' | 'planning' | 'searching' | 'ranking'
+/** Live fetch state for a ranked source, driven by `result` and `read` events. */
+export type FetchStatus = 'reading' | 'read' | 'failed' | 'skipped_video' | 'not_fetched'
+
+/** A ranked source with its crawl/fetch status for the sources sidebar. */
+export type TrackedResource = Resource & {
+  fetchStatus: FetchStatus
+  /** Crawl failure message from a `read` event, when present. */
+  error: string
+  /** Full crawled Markdown from a successful `read` event. */
+  markdown: string
+}
+
+/** Initial sidebar status for each ranked link. Videos are never crawled. */
+export function trackResources(resources: Resource[]): TrackedResource[] {
+  return resources.map((resource) => ({
+    ...resource,
+    fetchStatus: resource.kind === 'video' ? 'skipped_video' : 'not_fetched',
+    error: '',
+    markdown: '',
+  }))
+}
+
+/** Opening text of the final answer, with 1-based source indexes. */
+export type Overview = {
+  text: string
+  sources: number[]
+}
+
+/** One step in a learning guide. */
+export type GuideStep = {
+  title: string
+  explanation: string
+  try_this: string
+  sources: number[]
+}
+
+/**
+ * The guide or summary from the API's `answer` event.
+ * Source indexes match the numbered links in `result`.
+ */
+export type Answer = {
+  format: 'guide' | 'summary'
+  overview: Overview
+  steps: GuideStep[]
+  next_topics: string[]
+}
+
+export type Stage = 'exploring' | 'planning' | 'searching' | 'ranking' | 'reading' | 'writing'
 
 /** A finished step, shown in the timeline. `tags` are shown as chips under it. */
 export type Step = { id: string; label: string; detail?: string; tags?: string[] }
 
 export type ResearchState =
   | { phase: 'idle' }
-  | { phase: 'running'; topic: string; stage: Stage; done: number; total: number; steps: Step[] }
-  | { phase: 'done'; topic: string; steps: Step[]; resources: Resource[] }
-  | { phase: 'error'; topic: string; steps: Step[]; code: ErrorCode }
+  | {
+      phase: 'running'
+      topic: string
+      stage: Stage
+      done: number
+      total: number
+      steps: Step[]
+      resources?: TrackedResource[]
+      answer?: Answer
+    }
+  | { phase: 'done'; topic: string; steps: Step[]; resources: TrackedResource[]; answer?: Answer }
+  | {
+      phase: 'error'
+      topic: string
+      steps: Step[]
+      code: ErrorCode
+      resources?: TrackedResource[]
+      answer?: Answer
+    }
+
+/** One stream update folded into research state. */
+export type ResearchEvent =
+  | { type: 'status'; stage: Stage }
+  | { type: 'topics'; related: string[] }
+  | { type: 'plan'; queries: string[] }
+  | { type: 'search'; query: string; hits: number; done: number; total: number }
+  | { type: 'result'; resources: Resource[] }
+  | {
+      type: 'read'
+      url: string
+      ok: boolean
+      done: number
+      total: number
+      /** 1-based ranked index when the API sends it. */
+      index?: number
+      error?: string
+      /** Full crawled Markdown when the read succeeded. */
+      markdown?: string
+    }
+  | { type: 'answer'; answer: Answer }
+  | { type: 'error'; code: ErrorCode }
+  | { type: 'disconnect' }
+  | { type: 'done' }
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
+
+const stages: Stage[] = ['exploring', 'planning', 'searching', 'ranking', 'reading', 'writing']
+
+/** Turns a status payload into a known stage, or null when the stage is missing or unknown. */
+export function parseStage(payload: unknown): Stage | null {
+  if (!payload || typeof payload !== 'object') return null
+  const stage = (payload as { stage?: unknown }).stage
+  return stages.includes(stage as Stage) ? (stage as Stage) : null
+}
+
+/** Turns an `answer` event payload into an Answer, or null when the shape is wrong. */
+export function parseAnswer(payload: unknown): Answer | null {
+  if (!payload || typeof payload !== 'object') return null
+  const data = payload as Record<string, unknown>
+  if (data.format !== 'guide' && data.format !== 'summary') return null
+  if (!data.overview || typeof data.overview !== 'object') return null
+  const overviewRaw = data.overview as Record<string, unknown>
+  if (typeof overviewRaw.text !== 'string' || !overviewRaw.text.trim()) return null
+  const overview: Overview = {
+    text: overviewRaw.text.trim(),
+    sources: numberList(overviewRaw.sources),
+  }
+  const steps = Array.isArray(data.steps) ? data.steps.flatMap((step) => parseGuideStep(step) ?? []) : []
+  const next_topics = stringList(data.next_topics)
+  return { format: data.format, overview, steps, next_topics }
+}
+
+/**
+ * Folds one stream event into research state.
+ * Links from `result` stay visible when a later API error or disconnect arrives.
+ */
+export function applyResearchEvent(state: ResearchState, topic: string, event: ResearchEvent): ResearchState {
+  switch (event.type) {
+    case 'status':
+      if (state.phase !== 'running') return state
+      // Searching keeps the plan's total so the label can show "0 of N" before the first hit.
+      // Other stages clear both counters so reading does not reuse search progress.
+      if (event.stage === 'searching') {
+        return { ...state, stage: event.stage, done: 0 }
+      }
+      if (event.stage === 'reading') {
+        return {
+          ...state,
+          stage: event.stage,
+          done: 0,
+          total: 0,
+          resources: state.resources ? markNextReading(state.resources) : state.resources,
+        }
+      }
+      if (event.stage === 'writing' && state.resources) {
+        return {
+          ...state,
+          stage: event.stage,
+          done: 0,
+          total: 0,
+          resources: clearInFlightReading(state.resources),
+        }
+      }
+      return { ...state, stage: event.stage, done: 0, total: 0 }
+    case 'topics': {
+      if (state.phase !== 'running') return state
+      const related = stringList(event.related)
+      if (!related.length) return state
+      return {
+        ...state,
+        steps: [...state.steps, { id: 'topics', label: t.steps.relatedTopics(related.length), tags: related }],
+      }
+    }
+    case 'plan':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        total: event.queries.length,
+        steps: [...state.steps, { id: 'plan', label: t.steps.plannedSearches(event.queries.length) }],
+      }
+    case 'search':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        done: event.done,
+        total: event.total,
+        steps: [
+          ...state.steps,
+          {
+            id: `search-${event.done}`,
+            label: t.steps.searched(event.query),
+            detail: t.steps.results(event.hits),
+          },
+        ],
+      }
+    case 'result':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        resources: trackResources(event.resources),
+        steps: [...state.steps, { id: 'rank', label: t.steps.pickedLinks(event.resources.length) }],
+      }
+    case 'read':
+      if (state.phase !== 'running') return state
+      return {
+        ...state,
+        done: event.done,
+        total: event.total,
+        resources: state.resources
+          ? applyReadStatus(state.resources, event, state.stage === 'reading')
+          : state.resources,
+        steps: [
+          ...state.steps,
+          {
+            id: `read-${event.done}`,
+            label: t.steps.readPage(hostLabel(event.url)),
+            detail: event.ok ? t.steps.readOk : t.steps.readFailed,
+          },
+        ],
+      }
+    case 'answer':
+      return state.phase === 'running' ? { ...state, answer: event.answer } : state
+    case 'error':
+      return failWithNotice(state, topic, event.code)
+    case 'disconnect':
+      if (state.phase === 'running' && state.resources) return finishWithResources(state, topic)
+      return failWithNotice(state, topic, 'service_unreachable')
+    case 'done':
+      if (state.phase !== 'running') return state
+      if (state.resources) return finishWithResources(state, topic)
+      return { phase: 'error', topic, steps: state.steps, code: 'no_result' }
+  }
+}
+
+function finishWithResources(
+  state: Extract<ResearchState, { phase: 'running' }>,
+  topic: string,
+): Extract<ResearchState, { phase: 'done' }> {
+  return {
+    phase: 'done',
+    topic,
+    steps: state.steps,
+    resources: clearInFlightReading(state.resources!),
+    ...(state.answer ? { answer: state.answer } : {}),
+  }
+}
+
+/** Marks the first crawlable unread source as in-flight. */
+export function markNextReading(resources: TrackedResource[]): TrackedResource[] {
+  // Never stack a second in-flight badge when one is already reading.
+  if (resources.some((resource) => resource.fetchStatus === 'reading')) return resources
+  const next = resources.findIndex((resource) => resource.fetchStatus === 'not_fetched')
+  if (next < 0) return resources
+  return resources.map((resource, i) =>
+    i === next ? { ...resource, fetchStatus: 'reading' } : resource,
+  )
+}
+
+/** Drops a transient `reading` badge once the run leaves the reading stage. */
+export function clearInFlightReading(resources: TrackedResource[]): TrackedResource[] {
+  return resources.map((resource) =>
+    resource.fetchStatus === 'reading' ? { ...resource, fetchStatus: 'not_fetched' } : resource,
+  )
+}
+
+/**
+ * Applies one `read` event to ranked sources.
+ * Prefers a valid 1-based `index`, then falls back to matching `url`.
+ */
+export function applyReadStatus(
+  resources: TrackedResource[],
+  event: Extract<ResearchEvent, { type: 'read' }>,
+  continueReading: boolean,
+): TrackedResource[] {
+  const byIndex =
+    typeof event.index === 'number' &&
+    Number.isInteger(event.index) &&
+    event.index >= 1 &&
+    event.index <= resources.length
+      ? event.index - 1
+      : -1
+  const index = byIndex >= 0 ? byIndex : resources.findIndex((resource) => resource.url === event.url)
+  if (index < 0) return resources
+
+  const error = typeof event.error === 'string' ? event.error : ''
+  const markdown = typeof event.markdown === 'string' ? event.markdown : ''
+  const updated = resources.map((resource, i) => {
+    if (i !== index) return resource
+    if (resource.fetchStatus === 'skipped_video') return resource
+    return {
+      ...resource,
+      fetchStatus: event.ok ? ('read' as const) : ('failed' as const),
+      error: event.ok ? '' : error,
+      markdown: event.ok ? markdown : '',
+    }
+  })
+  // Stop advancing when the batch is complete or another source is already in flight.
+  if (!continueReading || event.done >= event.total) return updated
+  return markNextReading(updated)
+}
+
+function failWithNotice(state: ResearchState, topic: string, code: ErrorCode): Extract<ResearchState, { phase: 'error' }> {
+  const steps = 'steps' in state ? state.steps : []
+  if (state.phase === 'running' && state.resources) {
+    return {
+      phase: 'error',
+      topic,
+      steps,
+      code,
+      resources: clearInFlightReading(state.resources),
+      ...(state.answer ? { answer: state.answer } : {}),
+    }
+  }
+  return { phase: 'error', topic, steps, code }
+}
+
+function parseGuideStep(value: unknown): GuideStep | null {
+  if (!value || typeof value !== 'object') return null
+  const step = value as Record<string, unknown>
+  if (typeof step.title !== 'string' || typeof step.explanation !== 'string') return null
+  return {
+    title: step.title,
+    explanation: step.explanation,
+    try_this: typeof step.try_this === 'string' ? step.try_this : '',
+    sources: numberList(step.sources),
+  }
+}
+
+/** Keeps positive integers in order and drops duplicates. */
+export function numberList(value: unknown): number[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isInteger(item) || item <= 0) continue
+    if (seen.has(item)) continue
+    seen.add(item)
+    out.push(item)
+  }
+  return out
+}
+
+/** Keeps non-empty strings in order and drops duplicates. */
+export function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const text = item.trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    out.push(text)
+  }
+  return out
+}
 
 /**
  * Runs one research request against `GET /research/stream` and folds its
@@ -62,83 +400,82 @@ export function useResearch(maxLinks = 10) {
 
       setState({ phase: 'running', topic, stage: 'exploring', done: 0, total: 0, steps: [] })
 
-      const update = (fn: (s: ResearchState) => ResearchState) => {
-        if (sourceRef.current === source) setState(fn)
+      const update = (event: ResearchEvent) => {
+        if (sourceRef.current !== source) return
+        setState((s) => applyResearchEvent(s, topic, event))
       }
+
       source.addEventListener('status', (e) => {
-        const payload = readEventData(e) as { stage?: Stage } | null
-        if (!payload?.stage) return
-        const { stage } = payload
-        update((s) => (s.phase === 'running' ? { ...s, stage } : s))
+        const stage = parseStage(readEventData(e))
+        if (!stage) return
+        update({ type: 'status', stage })
       })
 
       source.addEventListener('topics', (e) => {
         const payload = readEventData(e) as { related?: string[] } | null
         const related = payload?.related ?? []
         if (!related.length) return
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                steps: [
-                  ...s.steps,
-                  { id: 'topics', label: t.steps.relatedTopics(related.length), tags: related },
-                ],
-              }
-            : s,
-        )
+        update({ type: 'topics', related })
       })
 
       source.addEventListener('plan', (e) => {
         const payload = readEventData(e) as { queries?: string[] } | null
         const queries = payload?.queries
         if (!queries) return
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                total: queries.length,
-                steps: [...s.steps, { id: 'plan', label: t.steps.plannedSearches(queries.length) }],
-              }
-            : s,
-        )
+        update({ type: 'plan', queries })
       })
 
       source.addEventListener('search', (e) => {
         const payload = readEventData(e) as { query?: string; hits?: number; done?: number; total?: number } | null
         if (!payload || typeof payload.query !== 'string' || typeof payload.hits !== 'number') return
         if (typeof payload.done !== 'number' || typeof payload.total !== 'number') return
-        const { query, hits, done, total } = payload
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                ...s,
-                done,
-                total,
-                steps: [
-                  ...s.steps,
-                  { id: `search-${done}`, label: t.steps.searched(query), detail: t.steps.results(hits) },
-                ],
-              }
-            : s,
-        )
+        update({
+          type: 'search',
+          query: payload.query,
+          hits: payload.hits,
+          done: payload.done,
+          total: payload.total,
+        })
       })
 
+      // Links arrive first. Keep the run open so reading, writing and the answer can follow.
       source.addEventListener('result', (e) => {
         const payload = readEventData(e) as { resources?: Resource[] } | null
         const resources = payload?.resources
         if (!resources) return
-        finished = true
-        update((s) =>
-          s.phase === 'running'
-            ? {
-                phase: 'done',
-                topic,
-                resources,
-                steps: [...s.steps, { id: 'rank', label: t.steps.pickedLinks(resources.length) }],
-              }
-            : s,
-        )
+        update({ type: 'result', resources })
+      })
+
+      source.addEventListener('read', (e) => {
+        const payload = readEventData(e) as {
+          url?: string
+          ok?: boolean
+          done?: number
+          total?: number
+          index?: number
+          error?: string
+          markdown?: string
+        } | null
+        if (!payload || typeof payload.url !== 'string') return
+        if (typeof payload.ok !== 'boolean' || typeof payload.done !== 'number' || typeof payload.total !== 'number') {
+          return
+        }
+        update({
+          type: 'read',
+          url: payload.url,
+          ok: payload.ok,
+          done: payload.done,
+          total: payload.total,
+          ...(typeof payload.index === 'number' ? { index: payload.index } : {}),
+          ...(typeof payload.error === 'string' ? { error: payload.error } : {}),
+          ...(typeof payload.markdown === 'string' ? { markdown: payload.markdown } : {}),
+        })
+      })
+
+      source.addEventListener('answer', (e) => {
+        const answer = parseAnswer(readEventData(e))
+        if (!answer) return
+        update({ type: 'answer', answer })
       })
 
       // The API's own `error` event carries a code and an English message. The page
@@ -154,29 +491,20 @@ export function useResearch(maxLinks = 10) {
           const code = payload?.code
           const message = payload?.message
           console.error(`research failed (${code ?? 'no code'}): ${message ?? ''}`)
-          update((s) => ({ phase: 'error', topic, steps: 'steps' in s ? s.steps : [], code: toErrorCode(code) }))
+          update({ type: 'error', code: toErrorCode(code) })
           return
         }
         if (finished) return
-        // Connection failed or dropped before a result: stop EventSource from reconnecting.
+        // Connection failed or dropped: stop EventSource from reconnecting.
         finished = true
         source.close()
-        update((s) => ({
-          phase: 'error',
-          topic,
-          steps: 'steps' in s ? s.steps : [],
-          code: 'service_unreachable',
-        }))
+        update({ type: 'disconnect' })
       })
 
       source.addEventListener('done', () => {
         finished = true
         source.close()
-        update((s) =>
-          s.phase === 'running'
-            ? { phase: 'error', topic, steps: s.steps, code: 'no_result' }
-            : s,
-        )
+        update({ type: 'done' })
       })
     },
     [close, maxLinks],
@@ -188,4 +516,12 @@ export function useResearch(maxLinks = 10) {
   }, [close])
 
   return { state, start, reset }
+}
+
+function hostLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
 }
