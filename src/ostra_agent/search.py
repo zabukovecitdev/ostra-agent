@@ -2,6 +2,7 @@ import logging
 import threading
 import time
 from http import HTTPStatus
+from urllib.parse import urlsplit
 
 import httpx
 from ddgs import DDGS
@@ -66,7 +67,7 @@ def search_searxng(query: str, max_results: int) -> list[SearchHit]:
         max_results: The maximum number of results to return.
 
     Returns:
-        The results that have a URL.
+        The results that have an absolute http or https URL.
 
     Raises:
         RuntimeError: When SearXNG refuses JSON output.
@@ -84,10 +85,11 @@ def search_searxng(query: str, max_results: int) -> list[SearchHit]:
 
     hits = []
     for result in response.json().get("results", []):
-        if result.get("url"):
+        url = absolute_url(result.get("url") or "")
+        if url:
             hits.append(
                 SearchHit(
-                    url=result["url"],
+                    url=url,
                     title=result.get("title") or "",
                     snippet=result.get("content") or "",
                     query=query,
@@ -108,7 +110,7 @@ def search_duckduckgo(query: str, max_results: int) -> list[SearchHit]:
         max_results: The maximum number of results to return.
 
     Returns:
-        The results that have a URL.
+        The results that have an absolute http or https URL.
 
     Raises:
         Exception: The error of the last attempt, when every attempt fails.
@@ -127,13 +129,34 @@ def search_duckduckgo(query: str, max_results: int) -> list[SearchHit]:
 
     hits = []
     for row in rows:
-        if row.get("href"):
+        url = absolute_url(row.get("href") or "")
+        if url:
             hits.append(
-                SearchHit(
-                    url=row["href"], title=row.get("title", ""), snippet=row.get("body", ""), query=query
-                )
+                SearchHit(url=url, title=row.get("title", ""), snippet=row.get("body", ""), query=query)
             )
     return hits[:max_results]
+
+
+def absolute_url(url: str) -> str | None:
+    """Checks that a search result links to a page the crawler can fetch.
+
+    Some engines return their own redirect paths, such as "/go/v1/...", instead of the page
+    URL. Without the engine's host such a path leads nowhere, so the result is dropped.
+
+    Args:
+        url: The URL of a search result.
+
+    Returns:
+        The URL as an absolute http or https URL ("//host/path" gets "https:"), or None when
+        it has no host or another scheme.
+    """
+    url = url.strip()
+    if url.startswith("//"):
+        url = "https:" + url
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return None
+    return url
 
 
 PROVIDERS = {

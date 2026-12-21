@@ -189,3 +189,36 @@ def test_duckduckgo_retries_a_failed_search(monkeypatch):
 
     assert [h.url for h in search.search_duckduckgo("q", 5)] == ["https://a.com"]
     assert attempts == ["q", "q"]
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://a.com/x", "https://a.com/x"),
+        (" http://a.com ", "http://a.com"),
+        ("//a.com/x", "https://a.com/x"),
+        ("/go/v1/AbVlyoo6i1W0aymVqAGzZt3AR5tMO5l4PPYv", None),
+        ("go/v1/abc", None),
+        ("javascript:alert(1)", None),
+        ("ftp://a.com/file", None),
+        ("https:///path-only", None),
+        ("", None),
+    ],
+)
+def test_absolute_url(url, expected):
+    assert search.absolute_url(url) == expected
+
+
+def test_searxng_drops_relative_redirect_urls(monkeypatch):
+    monkeypatch.setattr(settings, "searxng_url", "http://searxng:8080")
+    body = {"results": [{"url": "/go/v1/abc", "title": "T"}, {"url": "https://a.com", "title": "A"}]}
+    monkeypatch.setattr(httpx, "get", fake_httpx_get(json_body=body))
+
+    assert [h.url for h in search.search_searxng("q", 5)] == ["https://a.com"]
+
+
+def test_duckduckgo_drops_relative_redirect_urls(monkeypatch):
+    FakeDDGS.rows = [{"href": "/go/v1/abc", "title": "T"}, {"href": "https://a.com", "title": "A"}]
+    monkeypatch.setattr(search, "DDGS", FakeDDGS)
+
+    assert [h.url for h in search.search_duckduckgo("q", 5)] == ["https://a.com"]
