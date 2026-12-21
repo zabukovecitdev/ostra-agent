@@ -69,6 +69,7 @@ export const de: Messages = {
   sourceFailedFallback: 'Der Abruf ist ohne detaillierte Fehlermeldung fehlgeschlagen.',
   sourceSkippedVideo: 'Video-Links werden nicht als Markdown gelesen. Öffne stattdessen das Original.',
   sourceNotFetched: 'Dieser Link wurde ausgewählt, aber in diesem Lauf nicht gelesen. Öffne das Original.',
+  sourceEmptyMarkdown: 'Die Seite wurde gelesen, enthielt aber keinen Markdown-Inhalt.',
   sourceReading: 'Seite wird gelesen…',
   tryThisLabel: 'Probiere das',
   completedSteps: (n) =>

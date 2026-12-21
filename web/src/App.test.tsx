@@ -661,7 +661,7 @@ describe('citation click highlights sidebar sources', () => {
     vi.unstubAllGlobals()
   })
 
-  it('opens the drawer and scrolls the drawer source on a narrow viewport', async () => {
+  it('opens the source viewer from a citation on a narrow viewport without leaving the drawer open', async () => {
     const user = userEvent.setup()
     const resources = manyResources(8)
     mockState({
@@ -680,9 +680,8 @@ describe('citation click highlights sidebar sources', () => {
 
     render(createElement(App))
     await user.click(screen.getByRole('button', { name: t.citationLabel(8) }))
-    expect(document.getElementById('sources-drawer')).not.toBeNull()
-    expect(document.getElementById(sourceElementId('drawer', 8))).not.toBeNull()
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: t.backToSummary })).toBeTruthy()
+    expect(document.getElementById('sources-drawer')).toBeNull()
     vi.unstubAllGlobals()
   })
 })
@@ -1260,5 +1259,123 @@ describe('SourceMarkdownViewer integration', () => {
     const current = document.querySelector('[aria-current="true"]')
     expect(current).not.toBeNull()
     expect(current?.textContent).toContain('Docs')
+  })
+
+  it('shows an empty-content message for empty and whitespace-only read markdown', async () => {
+    const user = userEvent.setup()
+    const empty = {
+      ...trackResources([
+        {
+          url: 'https://example.com/empty',
+          title: 'Empty',
+          kind: 'article' as const,
+          reason: 'r',
+        },
+      ])[0]!,
+      fetchStatus: 'read' as const,
+      markdown: '',
+    }
+    const whitespace = {
+      ...trackResources([
+        {
+          url: 'https://example.com/ws',
+          title: 'Whitespace',
+          kind: 'article' as const,
+          reason: 'r',
+        },
+      ])[0]!,
+      fetchStatus: 'read' as const,
+      markdown: '   \n\t  ',
+    }
+    mockState({
+      phase: 'done',
+      topic: 'empty md',
+      steps: [],
+      resources: [empty, whitespace],
+      answer: summary,
+    })
+    render(createElement(App))
+
+    await user.click(screen.getAllByText('Empty')[0]!.closest('button') ?? screen.getAllByText('Empty')[0]!)
+    expect(screen.getByText(t.sourceEmptyMarkdown)).toBeTruthy()
+    expect(screen.queryByText(t.sourceReading)).toBeNull()
+    expect((screen.getByRole('button', { name: t.copyMarkdown }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+
+    await user.click(
+      screen.getAllByText('Whitespace')[0]!.closest('button') ?? screen.getAllByText('Whitespace')[0]!,
+    )
+    expect(screen.getByText(t.sourceEmptyMarkdown)).toBeTruthy()
+    expect(screen.queryByText(t.sourceReading)).toBeNull()
+    expect((screen.getByRole('button', { name: t.copyMarkdown }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+  })
+
+  it('resets Copied on source switch and ignores a rejected clipboard write', async () => {
+    const user = userEvent.setup()
+    const resources = resourcesForViewer()
+    mockState({
+      phase: 'done',
+      topic: 'copy reset',
+      steps: [],
+      resources,
+      answer: summary,
+    })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText },
+    })
+    render(createElement(App))
+
+    await user.click(screen.getByRole('button', { name: t.citationLabel(1) }))
+    await user.click(screen.getByRole('button', { name: t.copyMarkdown }))
+    expect(writeText).toHaveBeenCalled()
+    expect(screen.getByText(t.copied)).toBeTruthy()
+
+    await user.click(screen.getAllByText('Second')[0]!.closest('button') ?? screen.getAllByText('Second')[0]!)
+    expect(screen.queryByText(t.copied)).toBeNull()
+    expect((screen.getByRole('button', { name: t.copyMarkdown }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    await user.click(screen.getAllByText('Docs')[0]!.closest('button') ?? screen.getAllByText('Docs')[0]!)
+    await user.click(screen.getByRole('button', { name: t.copyMarkdown }))
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(t.copied)).toBeNull()
+    expect(screen.getByRole('button', { name: t.copyMarkdown })).toBeTruthy()
+    vi.unstubAllGlobals()
+  })
+
+  it('omits Open original when the resource URL is unsafe', async () => {
+    const user = userEvent.setup()
+    const unsafe = {
+      ...trackResources([
+        {
+          url: 'javascript:alert(1)',
+          title: 'Unsafe',
+          kind: 'article' as const,
+          reason: 'r',
+        },
+      ])[0]!,
+      fetchStatus: 'read' as const,
+      markdown: '# Hi',
+    }
+    mockState({
+      phase: 'done',
+      topic: 'unsafe url',
+      steps: [],
+      resources: [unsafe],
+      answer: summary,
+    })
+    render(createElement(App))
+    await user.click(screen.getAllByText('Unsafe')[0]!.closest('button') ?? screen.getAllByText('Unsafe')[0]!)
+    expect(screen.getByRole('heading', { level: 1, name: 'Hi' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: new RegExp(t.openOriginal.replace('↗', '').trim()) })).toBeNull()
+    const viewer = screen.getByRole('heading', { level: 2, name: 'Unsafe' }).closest('article')
+    expect(viewer?.querySelector(`a[href]`)).toBeNull()
   })
 })

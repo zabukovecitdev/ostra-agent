@@ -68,6 +68,7 @@ export const en: Messages = {
   sourceFailedFallback: 'The crawl failed without a detailed error.',
   sourceSkippedVideo: 'Video links are not crawled to Markdown. Open the original instead.',
   sourceNotFetched: 'This link was ranked but not crawled in this run. Open the original instead.',
+  sourceEmptyMarkdown: 'This page was read, but it had no Markdown content.',
   sourceReading: 'Reading this page…',
   tryThisLabel: 'Try this',
   completedSteps: (n) => plural('en', n, { one: '{n} research step', other: '{n} research steps' }),

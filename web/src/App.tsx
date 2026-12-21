@@ -313,6 +313,7 @@ function Progress({
     <section className="flex w-full flex-col" aria-live="polite">
       {selectedSource !== null && selectedResource ? (
         <SourceMarkdownViewer
+          key={selectedSource}
           index={selectedSource}
           resource={selectedResource}
           resultFormat={resultFormat}

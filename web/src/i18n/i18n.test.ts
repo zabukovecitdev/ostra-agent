@@ -107,6 +107,7 @@ describe('catalogs', () => {
       expect(messages.sourceFailedFallback, locale).toBeTruthy()
       expect(messages.sourceSkippedVideo, locale).toBeTruthy()
       expect(messages.sourceNotFetched, locale).toBeTruthy()
+      expect(messages.sourceEmptyMarkdown, locale).toBeTruthy()
       expect(messages.sourceReading, locale).toBeTruthy()
       expect(messages.oneStep, locale).toBeTruthy()
       expect(messages.allSteps, locale).toBeTruthy()

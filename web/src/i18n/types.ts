@@ -108,6 +108,8 @@ export type Messages = {
   sourceFailedFallback: string
   sourceSkippedVideo: string
   sourceNotFetched: string
+  /** Read succeeded but crawled Markdown was empty / whitespace-only. */
+  sourceEmptyMarkdown: string
   sourceReading: string
   tryThisLabel: string
   /** Compact line after a run finishes: how many progress steps are hidden. */

@@ -70,6 +70,7 @@ export const es: Messages = {
   sourceFailedFallback: 'La descarga falló sin un error detallado.',
   sourceSkippedVideo: 'Los enlaces de vídeo no se convierten a Markdown. Abre el original.',
   sourceNotFetched: 'Este enlace se clasificó, pero no se leyó en esta ejecución. Abre el original.',
+  sourceEmptyMarkdown: 'La página se leyó, pero no tenía contenido Markdown.',
   sourceReading: 'Leyendo esta página…',
   tryThisLabel: 'Prueba esto',
   completedSteps: (n) =>

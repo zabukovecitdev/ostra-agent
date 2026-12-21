@@ -100,6 +100,7 @@ export const sl: Messages = {
   sourceFailedFallback: 'Pridobivanje je spodletelo brez podrobne napake.',
   sourceSkippedVideo: 'Video povezav ne pretvorimo v Markdown. Odpri izvirnik.',
   sourceNotFetched: 'Ta povezava je bila izbrana, a v tem zagonu ni bila prebrana. Odpri izvirnik.',
+  sourceEmptyMarkdown: 'Stran je bila prebrana, a nima Markdown vsebine.',
   sourceReading: 'Berem to stran…',
   tryThisLabel: 'Poskusi to',
   completedSteps: (n) =>

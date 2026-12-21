@@ -1,9 +1,9 @@
 import { createElement, type ReactNode } from 'react'
 
-/** True when a URL is safe to render as a Markdown link. */
+/** True when a URL is an absolute http(s) link (relative / protocol-relative rejected). */
 export function isSafeHref(href: string): boolean {
   try {
-    const url = new URL(href, 'https://example.invalid')
+    const url = new URL(href)
     return url.protocol === 'http:' || url.protocol === 'https:'
   } catch {
     return false
