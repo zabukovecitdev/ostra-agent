@@ -2,11 +2,10 @@ import logging
 import threading
 import time
 from http import HTTPStatus
-from urllib.parse import urlsplit
 
 import httpx
 from ddgs import DDGS
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl, TypeAdapter, ValidationError
 
 from ostra_agent.config import settings
 
@@ -15,6 +14,7 @@ log = logging.getLogger(__name__)
 DUCKDUCKGO_RETRIES = 2
 DUCKDUCKGO_RETRY_DELAY_SECONDS = 2.0
 _duckduckgo_lock = threading.Lock()
+_http_url = TypeAdapter(HttpUrl)
 
 
 class SearchHit(BaseModel):
@@ -147,14 +147,13 @@ def absolute_url(url: str) -> str | None:
         url: The URL of a search result.
 
     Returns:
-        The URL as an absolute http or https URL ("//host/path" gets "https:"), or None when
-        it has no host or another scheme.
+        The URL as given, without surrounding spaces, when it is an absolute http or https URL
+        with a host. None otherwise.
     """
     url = url.strip()
-    if url.startswith("//"):
-        url = "https:" + url
-    parts = urlsplit(url)
-    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+    try:
+        _http_url.validate_python(url)
+    except ValidationError:
         return None
     return url
 

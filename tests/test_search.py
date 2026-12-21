@@ -196,12 +196,13 @@ def test_duckduckgo_retries_a_failed_search(monkeypatch):
     [
         ("https://a.com/x", "https://a.com/x"),
         (" http://a.com ", "http://a.com"),
-        ("//a.com/x", "https://a.com/x"),
+        ("//a.com/x", None),
+        ("https://a.com", "https://a.com"),
         ("/go/v1/AbVlyoo6i1W0aymVqAGzZt3AR5tMO5l4PPYv", None),
         ("go/v1/abc", None),
         ("javascript:alert(1)", None),
         ("ftp://a.com/file", None),
-        ("https:///path-only", None),
+        ("https://", None),
         ("", None),
     ],
 )
