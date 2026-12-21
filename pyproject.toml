@@ -108,7 +108,7 @@ files = ["src", "scripts", "tests"]
 
 [[tool.mypy.overrides]]
 # Tests may leave out type hints on the test functions themselves, but the code inside is still checked.
-module = ["conftest", "test_api", "test_cli", "test_config", "test_crawler", "test_errors", "test_graph", "test_llm", "test_nodes", "test_prompts", "test_search", "test_smoke", "test_tracing"]
+module = ["conftest", "test_api", "test_cli", "test_config", "test_crawler", "test_errors", "test_graph", "test_llm", "test_nodes", "test_prompts", "test_search", "test_smoke", "test_tracing", "test_upload_prompts"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false

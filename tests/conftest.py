@@ -34,14 +34,18 @@ class FakePrompt:
 
     def compile(self, **variables):
         lines = [f"{key}: {value}" for key, value in variables.items()]
-        return "\n".join([self.name, *lines])
+        return [
+            {"role": "system", "content": f"system for {self.name}"},
+            {"role": "user", "content": "\n".join([self.name, *lines])},
+        ]
 
 
 @pytest.fixture(autouse=True)
 def no_langfuse(monkeypatch):
     """Keeps every test away from Langfuse: prompts come from `FakePrompt`, and runs are not traced.
 
-    A fake prompt compiles to its name and one `name: value` line per variable.
+    A fake prompt compiles to a `system` message and a `user` message with the name and
+    one `name: value` line per variable.
 
     Args:
         monkeypatch: The pytest fixture that undoes the change after the test.
