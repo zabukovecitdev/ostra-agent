@@ -4,30 +4,30 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type KeyboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react'
 import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
-import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
-import { kindLabel, t } from '@/i18n'
+import { kindLabel, locale, t, type Locale } from '@/i18n'
 import { applySourceHighlightClass, nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
 import {
   useResearch,
   type Answer,
   type Resource,
   type ResearchState,
-  type Stage,
   type Step,
 } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
 /** How many sources show before the "show all" control. */
 export const SOURCE_PREVIEW_COUNT = 5
+
+const LOCALE_CODES = ['en', 'sl', 'de', 'es'] as const satisfies readonly Locale[]
 
 /** True when a citation targets a source that is hidden in the compact list. */
 export function sourcesExpandedForCite(index: number, previewCount = SOURCE_PREVIEW_COUNT): boolean {
@@ -81,17 +81,43 @@ export default function App() {
   }
 
   return (
-    <main className="min-h-dvh px-6 pb-24">
-      <h1 className="sr-only">{t.pageTitle}</h1>
-      {/* Shrinks once a search starts, so the form glides up to make room. */}
-      <div
-        aria-hidden
-        className="transition-[height] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-        style={{ height: idle ? '30vh' : '10vh' }}
-      />
+    <div className="bg-background flex h-dvh flex-col overflow-hidden">
+      <header className="border-border bg-card/80 flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-sm">
+        <p className="text-foreground min-w-0 truncate text-sm font-semibold tracking-tight">
+          <span className="text-brand">{t.brandName}</span>
+          <span className="text-muted-foreground mx-1.5 font-normal" aria-hidden>
+            /
+          </span>
+          <span>{t.pageTitle}</span>
+        </p>
+        <LanguageSwitcher />
+      </header>
 
-      <div className="mx-auto flex w-full max-w-[45rem] flex-col items-center">
-        <form onSubmit={submit} className="fade-up flex w-full flex-col items-center">
+      <main className="mx-auto flex min-h-0 w-full max-w-[45rem] flex-1 flex-col px-4 sm:px-6">
+        <h1 className="sr-only">{t.pageTitle}</h1>
+
+        <div className="min-h-0 flex-1 overflow-y-auto py-6">
+          {idle ? (
+            <p className="text-muted-foreground mx-auto max-w-md pt-[18vh] text-center text-sm text-balance">
+              {t.intro}
+            </p>
+          ) : (
+            <Progress key={searchKey} state={state} onSearchTopic={searchTopic} />
+          )}
+        </div>
+
+        {!idle && (
+          <StatusLogBar
+            key={`status-${searchKey}`}
+            state={state}
+            onSearchTopic={running ? undefined : searchTopic}
+          />
+        )}
+
+        <form
+          onSubmit={submit}
+          className="border-border bg-background shrink-0 border-t py-3"
+        >
           <label htmlFor="topic" className="sr-only">
             {t.topicLabel}
           </label>
@@ -119,29 +145,48 @@ export default function App() {
               {running ? t.searching : t.search}
             </Button>
           </div>
-          {/* Collapses once a search starts. */}
-          <div
-            className={cn(
-              'grid w-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
-              idle ? 'mt-5 grid-rows-[1fr] opacity-100' : 'mt-0 grid-rows-[0fr] opacity-0',
-            )}
-            aria-hidden={!idle}
-          >
-            <p className="text-muted-foreground overflow-hidden text-center text-sm text-balance">
-              {t.intro}
-            </p>
-          </div>
         </form>
+      </main>
 
-        {/* Remount per search (including the same topic again), not when a run settles. */}
-        {!idle && <Progress key={searchKey} state={state} onSearchTopic={searchTopic} />}
-      </div>
       <Toaster
         closeButton
         containerAriaLabel={t.notificationsLabel}
         toastOptions={{ closeButtonAriaLabel: t.closeToast }}
       />
-    </main>
+    </div>
+  )
+}
+
+function LanguageSwitcher() {
+  function choose(next: Locale) {
+    if (next === locale || typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    url.searchParams.set('lang', next)
+    window.location.assign(url.toString())
+  }
+
+  return (
+    <div role="group" aria-label={t.languageLabel} className="flex items-center gap-0.5">
+      {LOCALE_CODES.map((code) => {
+        const active = code === locale
+        return (
+          <button
+            key={code}
+            type="button"
+            aria-pressed={active}
+            onClick={() => choose(code)}
+            className={cn(
+              'focus-visible:ring-brand rounded-md px-2 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
+              active
+                ? 'bg-brand-soft text-brand-soft-foreground'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {t.languageNames[code]}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -184,25 +229,11 @@ function Progress({
   }
 
   return (
-    <section className="mt-14 flex w-full flex-col items-center" aria-live="polite">
-      {state.phase === 'running' && (
-        <div className="fade-up flex flex-col items-center gap-6 py-4">
-          <div role="status">
-            <ThinkingOrb state={orbStates[state.stage]} size={64} aria-label={stageLabel(state)} />
-          </div>
-          <p key={state.stage} className="fade-up text-muted-foreground text-sm">
-            {stageLabel(state)}
-          </p>
-        </div>
-      )}
-
-      {/* Remount when a run starts or finishes so expand state does not carry over. */}
-      <Steps
-        key={running ? 'live' : 'done'}
-        steps={state.steps}
-        compact={!running}
-        onSearchTopic={running ? undefined : onSearchTopic}
-      />
+    <section className="flex w-full flex-col" aria-live="polite">
+      <header className="mb-6">
+        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t.topicLabel}</p>
+        <h2 className="text-foreground mt-1 text-xl font-semibold text-balance">{state.topic}</h2>
+      </header>
 
       {answer && (
         <AnswerView
@@ -236,16 +267,6 @@ function Progress({
   )
 }
 
-// Each stage of the agent gets its own orb animation.
-const orbStates: Record<Stage, OrbState> = {
-  exploring: 'composing',
-  planning: 'composing',
-  searching: 'searching',
-  ranking: 'solving',
-  reading: 'searching',
-  writing: 'composing',
-}
-
 function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
   switch (state.stage) {
     case 'exploring':
@@ -264,79 +285,140 @@ function stageLabel(state: Extract<ResearchState, { phase: 'running' }>) {
 }
 
 /**
- * Live progress stays fully open. After the run ends, the log collapses to one
- * line so the answer sits near the search box; the user can expand it again.
- * `defaultExpanded` is for tests; production always starts collapsed when finished.
+ * Pinned single-line status bar with an expandable research log drawer above it.
+ * `defaultExpanded` is for tests; production always starts collapsed.
  */
-export function Steps({
-  steps,
-  compact,
+export function StatusLogBar({
+  state,
   onSearchTopic,
   defaultExpanded = false,
 }: {
-  steps: Step[]
-  compact: boolean
+  state: Exclude<ResearchState, { phase: 'idle' }>
   onSearchTopic?: (topic: string) => void
   defaultExpanded?: boolean
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded)
-  const listId = 'research-steps'
+  const drawerId = 'research-log-drawer'
+  const running = state.phase === 'running'
+  const steps = state.steps
+  const resources = 'resources' in state ? state.resources : undefined
+  const sourceCount = resources?.length ?? 0
+  const latest = steps.length > 0 ? steps[steps.length - 1] : null
 
-  if (!steps.length) return null
+  useEffect(() => {
+    if (!expanded) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setExpanded(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [expanded])
 
-  // Finished runs keep the list in the DOM (hidden when collapsed) so aria-controls stays valid.
-  const listOpen = !compact || expanded
+  const summaryLine = running
+    ? (latest?.label ?? stageLabel(state))
+    : steps.length > 0
+      ? t.runSummary(steps.length, sourceCount)
+      : t.completedSteps(0)
+
+  const toggleLabel = running
+    ? t.logToggle(steps.length)
+    : expanded
+      ? t.hideLog
+      : t.showLog
 
   return (
-    <div className="mt-6 w-full">
-      {compact && (
+    <div className="relative shrink-0">
+      <div
+        id={drawerId}
+        hidden={!expanded}
+        className="border-border bg-card absolute inset-x-0 bottom-full z-20 mb-0 max-h-[min(40vh,22rem)] overflow-y-auto rounded-t-xl border border-b-0 shadow-[0_-8px_24px_-16px_rgb(0_0_0/0.18)]"
+      >
+        <div className="px-3 py-3">
+          <Steps steps={steps} onSearchTopic={onSearchTopic} listId="research-steps" />
+        </div>
+      </div>
+
+      <div
+        className="border-border bg-card flex items-center gap-2 border-t px-2 py-2"
+        role="status"
+        aria-label={t.statusBarLabel}
+      >
         <button
           type="button"
-          className="border-border bg-card text-muted-foreground hover:text-foreground focus-visible:ring-brand flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="hover:bg-muted/70 focus-visible:ring-brand flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
           aria-expanded={expanded}
-          aria-controls={listId}
+          aria-controls={drawerId}
           onClick={() => setExpanded((open) => !open)}
         >
-          <span className="bg-success-soft text-success-foreground flex size-5 shrink-0 items-center justify-center rounded-full">
-            <Check className="size-3" strokeWidth={2.5} aria-hidden />
+          {running ? (
+            <span className="status-spinner size-4 shrink-0 rounded-full" aria-hidden />
+          ) : (
+            <span className="bg-success-soft text-success-foreground flex size-5 shrink-0 items-center justify-center rounded-full">
+              <Check className="size-3" strokeWidth={2.5} aria-hidden />
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            {running && (
+              <span className="text-brand block truncate text-xs font-medium">{stageLabel(state)}</span>
+            )}
+            <span
+              className={cn(
+                'block truncate text-sm',
+                running ? 'text-muted-foreground' : 'text-foreground',
+              )}
+            >
+              {summaryLine}
+            </span>
           </span>
-          <span className="min-w-0 flex-1 truncate">{t.completedSteps(steps.length)}</span>
-          <span className="sr-only">{expanded ? t.collapseSteps : t.expandSteps}</span>
+          <span className="text-brand shrink-0 text-xs font-medium">{toggleLabel}</span>
           <ChevronDown
             aria-hidden
-            className={cn('size-4 shrink-0 transition-transform duration-200', expanded && 'rotate-180')}
+            className={cn(
+              'text-muted-foreground size-4 shrink-0 transition-transform duration-200',
+              expanded && 'rotate-180',
+            )}
           />
         </button>
-      )}
-
-      <ol
-        id={listId}
-        hidden={!listOpen}
-        className={cn(
-          'w-full space-y-2 transition-opacity duration-500',
-          compact ? 'mt-3 opacity-60' : 'opacity-100',
-        )}
-      >
-        {steps.map((step) => (
-          <li key={step.id} className="fade-up text-muted-foreground text-sm">
-            <div className="flex items-center gap-3">
-              <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
-                <Check className="size-3" strokeWidth={2.5} aria-hidden />
-              </span>
-              <span className="truncate">{step.label}</span>
-              {step.detail && (
-                <span className="text-muted-foreground/70 ml-auto shrink-0 tabular-nums">{step.detail}</span>
-              )}
-            </div>
-            {step.tags && (
-              <div className="pl-8">
-                <TopicPills topics={step.tags} label={t.relatedTopicsLabel} onSearchTopic={onSearchTopic} />
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
+      </div>
     </div>
+  )
+}
+
+/** Chronological research log entries (and related-topic chips) for the drawer. */
+export function Steps({
+  steps,
+  onSearchTopic,
+  listId = 'research-steps',
+}: {
+  steps: Step[]
+  onSearchTopic?: (topic: string) => void
+  listId?: string
+}) {
+  if (!steps.length) {
+    return <p className="text-muted-foreground px-1 text-sm">{t.completedSteps(0)}</p>
+  }
+
+  return (
+    <ol id={listId} className="w-full space-y-2">
+      {steps.map((step) => (
+        <li key={step.id} className="fade-up text-muted-foreground text-sm">
+          <div className="flex items-center gap-3">
+            <span className="bg-secondary text-foreground/70 flex size-5 shrink-0 items-center justify-center rounded-full">
+              <Check className="size-3" strokeWidth={2.5} aria-hidden />
+            </span>
+            <span className="truncate">{step.label}</span>
+            {step.detail && (
+              <span className="text-muted-foreground/70 ml-auto shrink-0 tabular-nums">{step.detail}</span>
+            )}
+          </div>
+          {step.tags && (
+            <div className="pl-8">
+              <TopicPills topics={step.tags} label={t.relatedTopicsLabel} onSearchTopic={onSearchTopic} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -457,7 +539,7 @@ export function GuideView({
     setStepIndex(clampGuideStep(index, total))
   }
 
-  function onGuideKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  function onGuideKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const target = event.target
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return
     const delta = guideArrowDelta(event.key, {
@@ -573,7 +655,7 @@ function GuideStepNav({
   }
 
   function markActivated(which: GuideNavButton) {
-    return (event: KeyboardEvent<HTMLButtonElement>) => {
+    return (event: ReactKeyboardEvent<HTMLButtonElement>) => {
       // Only unmodified arrows that actually change the step. Alt/Ctrl/Meta and
       // no-op arrows (e.g. ArrowLeft on step 1) must not leave a stale mark.
       const delta = guideArrowDelta(event.key, {

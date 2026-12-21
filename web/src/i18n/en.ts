@@ -3,11 +3,26 @@ import { plural, type Messages } from './types'
 export const en: Messages = {
   pageTitle: 'Research',
   pageDescription: 'Find the best articles and documentation to learn any topic.',
+  brandName: 'Ostra',
+  languageLabel: 'Language',
+  languageNames: { en: 'EN', sl: 'SL', de: 'DE', es: 'ES' },
   topicLabel: 'Topic',
   placeholder: 'What do you want to learn?',
   search: 'Search',
   searching: 'Searching…',
-  intro: 'Name any topic and the agent searches the web for the best articles and documentation to learn it.',
+  intro: 'Type any topic and the agent searches the web for the best articles and documentation to learn it.',
+  logToggle: (n) => `Log · ${n}`,
+  showLog: 'Show log',
+  hideLog: 'Hide log',
+  statusBarLabel: 'Research status',
+  runSummary: (steps, sources) =>
+    plural('en', steps, {
+      one: '{n} research step',
+      other: '{n} research steps',
+    }) +
+    (sources > 0
+      ? ` · ${plural('en', sources, { one: '{n} source', other: '{n} sources' })}`
+      : ''),
   stages: {
     exploring: 'Finding related topics',
     planning: 'Planning searches',

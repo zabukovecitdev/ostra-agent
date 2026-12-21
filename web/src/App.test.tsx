@@ -22,6 +22,7 @@ import App, {
   GuideView,
   Results,
   SOURCE_PREVIEW_COUNT,
+  StatusLogBar,
   Steps,
   clampGuideStep,
   guideArrowDelta,
@@ -131,6 +132,8 @@ describe('App static markup', () => {
     expect(h1).toBeGreaterThanOrEqual(0)
     expect(h2).toBeGreaterThan(h1)
     expect(html).toContain(`>${t.pageTitle}</h1>`)
+    expect(html).toContain(t.brandName)
+    expect(html).toContain(`aria-label="${t.languageLabel}"`)
     expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
     expect(html).toContain('Learn basics')
     expect(html).toContain('Start here.')
@@ -152,6 +155,27 @@ describe('App static markup', () => {
     expect(html).not.toContain('[1]')
     expect(html).not.toContain(`aria-label="${t.citationLabel(99)}"`)
     expect(html).not.toContain(`aria-label="${t.citationLabel(5)}"`)
+  })
+
+  it('pins the search form and a collapsed status bar under the reading column', () => {
+    mockState({
+      phase: 'done',
+      topic: 'rust async',
+      steps: finishedSteps,
+      resources: [resource],
+      answer: guide,
+    })
+    const html = renderApp()
+    expect(html).toContain('h-dvh')
+    expect(html).toContain(`aria-label="${t.statusBarLabel}"`)
+    expect(html).toContain(`aria-expanded="false"`)
+    expect(html).toContain(t.showLog)
+    expect(html).toContain(t.runSummary(finishedSteps.length, 1))
+    expect(html).toContain('id="research-log-drawer"')
+    expect(html).toContain('bg-success-soft')
+    // Search stays pinned at the bottom of the column.
+    expect(html).toContain(`id="topic"`)
+    expect(html).toContain(t.search)
   })
 
   it('renders a summary without guide steps', () => {
@@ -209,9 +233,31 @@ describe('App static markup', () => {
       answer: summary,
     })
     const html = renderApp()
+    // Drawer is collapsed by default; expand StatusLogBar in unit tests for the chips.
+    const drawer = renderToStaticMarkup(
+      createElement(StatusLogBar, {
+        state: {
+          phase: 'running',
+          topic: 'rust async',
+          stage: 'writing',
+          done: 0,
+          total: 0,
+          steps: [
+            {
+              id: 'topics',
+              label: 'Found 1 related topic',
+              tags: ['Pinning in Rust'],
+            },
+          ],
+          resources: [resource],
+          answer: summary,
+        },
+        defaultExpanded: true,
+      }),
+    )
     // Steps related topics get no onSearchTopic while running, so they stay plain text.
-    expect(html).toContain('Pinning in Rust')
-    expect(html).not.toContain(`aria-label="${t.searchTopic('Pinning in Rust')}"`)
+    expect(drawer).toContain('Pinning in Rust')
+    expect(drawer).not.toContain(`aria-label="${t.searchTopic('Pinning in Rust')}"`)
     // Answer next topics stay buttons but are disabled while running.
     expect(html).toMatch(/disabled[^>]*>Futures</)
     expect(html).toContain(`aria-label="${t.searchTopic('Futures')}"`)
@@ -246,7 +292,7 @@ describe('App static markup', () => {
     expect(html).toContain(t.errors.gateway_unreachable.title)
   })
 
-  it('collapses the finished progress log above a guide so the answer stays near the search box', () => {
+  it('collapses the finished status log above a guide so the answer stays in the reading column', () => {
     mockState({
       phase: 'done',
       topic: 'learn rust async',
@@ -256,14 +302,14 @@ describe('App static markup', () => {
     })
     const html = renderApp()
     expect(html).toContain(`aria-expanded="false"`)
-    expect(html).toContain(t.completedSteps(finishedSteps.length))
-    expect(html).toContain(t.expandSteps)
-    expect(html).toMatch(/<ol[^>]*\bhidden\b/)
+    expect(html).toContain(t.runSummary(finishedSteps.length, 1))
+    expect(html).toContain(t.showLog)
+    expect(html).toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
     expect(html).toContain('Start here.')
     expect(html).toContain('Learn basics')
   })
 
-  it('collapses the finished progress log above a short summary', () => {
+  it('collapses the finished status log above a short summary', () => {
     mockState({
       phase: 'done',
       topic: 'what is tokio',
@@ -273,12 +319,12 @@ describe('App static markup', () => {
     })
     const html = renderApp()
     expect(html).toContain(`aria-expanded="false"`)
-    expect(html).toContain(t.completedSteps(finishedSteps.length))
-    expect(html).toMatch(/<ol[^>]*\bhidden\b/)
+    expect(html).toContain(t.runSummary(finishedSteps.length, 1))
+    expect(html).toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
     expect(html).toContain('Tokio is an async runtime.')
   })
 
-  it('keeps the full progress log open while the run is still going', () => {
+  it('shows a live status line with spinner and log toggle while the run is still going', () => {
     mockState({
       phase: 'running',
       topic: 'learn rust async',
@@ -288,15 +334,15 @@ describe('App static markup', () => {
       steps: finishedSteps,
     })
     const html = renderApp()
-    expect(html).not.toContain('aria-expanded')
-    expect(html).not.toContain(t.completedSteps(finishedSteps.length))
-    expect(html).not.toMatch(/<ol[^>]*\bhidden\b/)
-    expect(html).toContain('Found 3 related topics')
-    expect(html).toContain('Searched “learn rust async”')
+    expect(html).toContain(`aria-expanded="false"`)
+    expect(html).toContain(t.stages.writing)
+    expect(html).toContain(t.logToggle(finishedSteps.length))
+    expect(html).toContain('status-spinner')
     expect(html).toContain('Read tokio.rs')
+    expect(html).toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
   })
 
-  it('collapses steps on a links-only finish and still shows sources', () => {
+  it('collapses the status log on a links-only finish and still shows sources', () => {
     mockState({
       phase: 'done',
       topic: 'rust async',
@@ -305,13 +351,13 @@ describe('App static markup', () => {
     })
     const html = renderApp()
     expect(html).toContain(`aria-expanded="false"`)
-    expect(html).toContain(t.completedSteps(finishedSteps.length))
-    expect(html).toMatch(/<ol[^>]*\bhidden\b/)
+    expect(html).toContain(t.runSummary(finishedSteps.length, 1))
+    expect(html).toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
     expect(html).toContain(`>${t.sourcesHeading(1)}</h2>`)
     expect(html).toContain('Docs')
   })
 
-  it('collapses steps after a late failure but keeps the error notice visible', () => {
+  it('collapses the status log after a late failure but keeps the error notice visible', () => {
     mockState({
       phase: 'error',
       topic: 'rust async',
@@ -321,7 +367,7 @@ describe('App static markup', () => {
     })
     const html = renderApp()
     expect(html).toContain(`aria-expanded="false"`)
-    expect(html).toMatch(/<ol[^>]*\bhidden\b/)
+    expect(html).toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
     expect(html).toContain(t.somethingWentWrong)
     expect(html).toContain(t.errors.gateway_unreachable.title)
     expect(html).toContain('Docs')
@@ -350,26 +396,56 @@ describe('App static markup', () => {
   })
 })
 
-describe('Steps disclosure', () => {
-  it('expands the finished log and exposes the open state to assistive tech', () => {
+describe('Status log disclosure', () => {
+  it('expands the finished log drawer and exposes the open state to assistive tech', () => {
+    const state = {
+      phase: 'done' as const,
+      topic: 'learn rust async',
+      steps: finishedSteps,
+      resources: [resource],
+    }
     const collapsed = renderToStaticMarkup(
-      createElement(Steps, { steps: finishedSteps, compact: true, defaultExpanded: false }),
+      createElement(StatusLogBar, { state, defaultExpanded: false }),
     )
     expect(collapsed).toContain(`aria-expanded="false"`)
-    expect(collapsed).toContain(t.expandSteps)
-    expect(collapsed).toMatch(/<ol[^>]*\bhidden\b/)
-    expect(collapsed).toContain('aria-controls="research-steps"')
+    expect(collapsed).toContain(t.showLog)
+    expect(collapsed).toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
+    expect(collapsed).toContain('aria-controls="research-log-drawer"')
     expect(collapsed).toContain('id="research-steps"')
 
     const expanded = renderToStaticMarkup(
-      createElement(Steps, { steps: finishedSteps, compact: true, defaultExpanded: true }),
+      createElement(StatusLogBar, { state, defaultExpanded: true }),
     )
     expect(expanded).toContain(`aria-expanded="true"`)
-    expect(expanded).toContain(t.collapseSteps)
-    expect(expanded).not.toMatch(/<ol[^>]*\bhidden\b/)
+    expect(expanded).toContain(t.hideLog)
+    expect(expanded).not.toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
     expect(expanded).toContain('Found 3 related topics')
     expect(expanded).toContain('Searched “learn rust async”')
     expect(expanded).toContain('Read tokio.rs')
+  })
+
+  it('closes the log drawer when Escape is pressed', async () => {
+    const user = userEvent.setup()
+    const state = {
+      phase: 'done' as const,
+      topic: 'learn rust async',
+      steps: finishedSteps,
+      resources: [resource],
+    }
+    render(createElement(StatusLogBar, { state, defaultExpanded: true }))
+    expect(document.getElementById('research-log-drawer')?.hidden).toBe(false)
+    expect(screen.getByText(t.hideLog)).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(document.getElementById('research-log-drawer')?.hidden).toBe(true)
+    expect(screen.getByText(t.showLog)).toBeTruthy()
+  })
+
+  it('renders chronological Steps entries for the drawer', () => {
+    const html = renderToStaticMarkup(createElement(Steps, { steps: finishedSteps }))
+    expect(html).toContain('id="research-steps"')
+    expect(html).toContain('Found 3 related topics')
+    expect(html).toContain('Searched “learn rust async”')
+    expect(html).toContain('Read tokio.rs')
   })
 })
 

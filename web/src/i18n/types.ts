@@ -30,11 +30,27 @@ export type ResourceKind = 'documentation' | 'tutorial' | 'article' | 'course' |
 export type Messages = {
   pageTitle: string
   pageDescription: string
+  /** Product name shown in the top header, e.g. "Ostra". */
+  brandName: string
+  /** Accessible name for the language switcher. */
+  languageLabel: string
+  /** Short names for each UI language in the switcher. */
+  languageNames: { en: string; sl: string; de: string; es: string }
   topicLabel: string
   placeholder: string
   search: string
   searching: string
   intro: string
+  /** Status-bar toggle while a run is open: "Log · N". */
+  logToggle: (n: number) => string
+  /** Finished status-bar button to open the research log. */
+  showLog: string
+  /** Finished status-bar button to hide the research log. */
+  hideLog: string
+  /** Accessible name for the pinned status / log bar. */
+  statusBarLabel: string
+  /** Concise finished-run summary in the status bar. */
+  runSummary: (steps: number, sources: number) => string
   stages: {
     exploring: string
     planning: string

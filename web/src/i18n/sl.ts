@@ -3,11 +3,33 @@ import { plural, type Messages } from './types'
 export const sl: Messages = {
   pageTitle: 'Raziskovanje',
   pageDescription: 'Poišči najboljše članke in dokumentacijo za učenje katere koli teme.',
+  brandName: 'Ostra',
+  languageLabel: 'Jezik',
+  languageNames: { en: 'EN', sl: 'SL', de: 'DE', es: 'ES' },
   topicLabel: 'Tema',
   placeholder: 'Kaj se želiš naučiti?',
   search: 'Išči',
   searching: 'Iščem…',
   intro: 'Vpiši katero koli temo in agent bo na spletu poiskal najboljše članke in dokumentacijo za učenje.',
+  logToggle: (n) => `Dnevnik · ${n}`,
+  showLog: 'Prikaži dnevnik',
+  hideLog: 'Skrij dnevnik',
+  statusBarLabel: 'Stanje iskanja',
+  runSummary: (steps, sources) =>
+    plural('sl', steps, {
+      one: '{n} korak iskanja',
+      two: '{n} koraka iskanja',
+      few: '{n} koraki iskanja',
+      other: '{n} korakov iskanja',
+    }) +
+    (sources > 0
+      ? ` · ${plural('sl', sources, {
+          one: '{n} vir',
+          two: '{n} vira',
+          few: '{n} viri',
+          other: '{n} virov',
+        })}`
+      : ''),
   stages: {
     exploring: 'Iščem sorodne teme',
     planning: 'Načrtujem iskanja',

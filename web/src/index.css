@@ -165,6 +165,18 @@
   animation-fill-mode: both;
 }
 
+@keyframes status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.status-spinner {
+  border: 2px solid color-mix(in srgb, var(--brand) 25%, transparent);
+  border-top-color: var(--brand);
+  animation: status-spin 0.7s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fade-up {
     animation-duration: 0.01ms;
@@ -173,5 +185,9 @@
   .source-highlight {
     animation: none;
     background-color: var(--brand-highlight);
+  }
+  .status-spinner {
+    animation: none;
+    border-top-color: var(--brand);
   }
 }
