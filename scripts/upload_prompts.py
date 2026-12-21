@@ -5,22 +5,22 @@ the Docker image, so `docker compose run` cannot run it:
 
     uv run python scripts/upload_prompts.py
 
-It skips a prompt that already exists, so the versions you edit in the Langfuse UI stay in use.
-With `--force` it uploads every prompt again as a new version and moves the `production` label
-to it, which replaces your edits:
+It skips a chat prompt that already exists, so the versions you edit in the Langfuse UI stay
+in use. With `--force` it uploads every chat prompt again as a new version and moves the
+`production` label to it, which replaces your edits:
 
     uv run python scripts/upload_prompts.py --force
 
 Every prompt is `type="chat"` with a `system` message (trusted instructions) and a `user`
 message (untrusted variables inside XML tags). If Langfuse still has an older `type="text"`
-prompt under the same name, delete that prompt in the Langfuse UI first; this script never
-falls back to `type="text"`.
+prompt under the same name, the script exits with an error: delete that prompt in the
+Langfuse UI first. It never falls back to `type="text"`, and `--force` cannot replace text.
 """
 
 import ssl
 import sys
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Literal
 
 import httpx
 from langfuse import Langfuse
@@ -29,6 +29,8 @@ from langfuse.api.core import ApiError
 from langfuse.model import (
     ChatMessageDict,
     ChatMessageWithPlaceholdersDict,
+    ChatPromptClient,
+    PromptClient,
     TextPromptClient,
 )
 
@@ -210,18 +212,23 @@ def main() -> None:
 
 
 def upload(force: bool) -> None:
-    """Uploads the starting chat prompts, skipping ones Langfuse already has.
+    """Uploads the starting chat prompts, skipping chat ones Langfuse already has.
+
+    An existing `type="text"` prompt always fails with a clear error, with or without
+    `--force`. `--force` only replaces an existing chat prompt.
 
     Args:
         force: When True, upload again and move the `production` label.
     """
     langfuse = start_langfuse()
     for name, messages in PROMPTS:
-        if not force and prompt_exists(langfuse, name):
+        existing = get_existing_prompt(langfuse, name)
+        if isinstance(existing, TextPromptClient):
+            print(CHAT_TYPE_REJECTED.format(name=name), file=sys.stderr)
+            sys.exit(1)
+        if not force and isinstance(existing, ChatPromptClient):
             print(f"{name}: already in Langfuse, skipped (use --force to replace it)")
             continue
-        if force:
-            reject_existing_text_prompt(langfuse, name)
         create_chat_prompt(langfuse, name, messages)
 
 
@@ -247,19 +254,6 @@ def create_chat_prompt(langfuse: Langfuse, name: str, messages: ChatPromptMessag
             sys.exit(1)
         raise
     print(f"{name}: version {prompt.version}")
-
-
-def reject_existing_text_prompt(langfuse: Langfuse, name: str) -> None:
-    """Exits when `--force` would hit an existing `type="text"` prompt.
-
-    Args:
-        langfuse: The Langfuse client.
-        name: The prompt's name.
-    """
-    existing = get_existing_prompt(langfuse, name)
-    if isinstance(existing, TextPromptClient):
-        print(CHAT_TYPE_REJECTED.format(name=name), file=sys.stderr)
-        sys.exit(1)
 
 
 def is_chat_type_rejected(error: ApiError) -> bool:
@@ -293,20 +287,7 @@ def upload_error(error: BaseException) -> str:
     return f"Langfuse rejected the prompt upload: {error}"
 
 
-def prompt_exists(langfuse: Langfuse, name: str) -> bool:
-    """Tells if Langfuse already has a prompt with this name.
-
-    Args:
-        langfuse: The Langfuse client.
-        name: The prompt's name.
-
-    Returns:
-        True when the prompt exists.
-    """
-    return get_existing_prompt(langfuse, name) is not None
-
-
-def get_existing_prompt(langfuse: Langfuse, name: str) -> Any | None:
+def get_existing_prompt(langfuse: Langfuse, name: str) -> PromptClient | None:
     """Fetches an existing prompt by name, or None when Langfuse has none.
 
     Args:
@@ -314,7 +295,7 @@ def get_existing_prompt(langfuse: Langfuse, name: str) -> Any | None:
         name: The prompt's name.
 
     Returns:
-        The prompt client, or None when it is missing.
+        A `ChatPromptClient` or `TextPromptClient`, or None when it is missing.
     """
     try:
         return langfuse.get_prompt(name, cache_ttl_seconds=0)

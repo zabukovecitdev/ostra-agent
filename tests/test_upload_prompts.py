@@ -157,16 +157,20 @@ def test_upload_skips_existing_prompts_without_force(monkeypatch, capsys):
     assert "already in Langfuse" in out
 
 
-def test_force_rejects_existing_text_prompt_without_falling_back(monkeypatch, capsys):
+@pytest.mark.parametrize("force", [False, True])
+def test_rejects_existing_text_prompt_without_falling_back(monkeypatch, capsys, force):
     langfuse = FakeLangfuse(existing=text_client("related-topics"))
     monkeypatch.setattr(upload_prompts, "start_langfuse", lambda: langfuse)
 
     with pytest.raises(SystemExit) as exited:
-        upload_prompts.upload(force=True)
+        upload_prompts.upload(force=force)
 
     assert exited.value.code == 1
     assert langfuse.created == []
-    err = capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "already in Langfuse" not in captured.out
+    assert "use --force" not in captured.out
+    err = captured.err
     assert "type='chat'" in err
     assert "type='text'" in err
     assert "Delete the existing text prompt in the Langfuse UI" in err
