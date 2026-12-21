@@ -53,28 +53,33 @@ export function SourcesSidebar({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const restoreFocusRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
 
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  // Focus in/out depends only on open state so parent re-renders (new onClose) cannot yank focus.
   useLayoutEffect(() => {
     if (variant !== 'drawer' || !open) return
     const active = document.activeElement
     restoreFocusRef.current = active instanceof HTMLElement ? active : null
     closeRef.current?.focus()
-  }, [variant, open])
-
-  useEffect(() => {
-    if (variant !== 'drawer' || !open || !onClose) return
-    const close = onClose
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') close()
-    }
-    window.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
       const restore = restoreFocusRef.current
       restoreFocusRef.current = null
       restore?.focus?.()
     }
-  }, [variant, open, onClose])
+  }, [variant, open])
+
+  useEffect(() => {
+    if (variant !== 'drawer' || !open) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') onCloseRef.current?.()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [variant, open])
 
   if (resources.length === 0) return null
 

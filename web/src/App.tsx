@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -111,6 +112,8 @@ export default function App() {
     setHighlight((prev) => nextSourceHighlight(prev, index))
   }
 
+  const closeSources = useCallback(() => setSourcesOpen(false), [])
+
   return (
     <div className="bg-background flex h-dvh flex-col overflow-hidden">
       <header className="border-border bg-card/80 flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-sm">
@@ -211,7 +214,7 @@ export default function App() {
           highlight={highlight}
           variant="drawer"
           open={sourcesOpen}
-          onClose={() => setSourcesOpen(false)}
+          onClose={closeSources}
         />
       )}
 

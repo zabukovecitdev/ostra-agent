@@ -565,6 +565,56 @@ describe('Sources sidebar', () => {
     toggle.remove()
   })
 
+  it('keeps focus inside the open drawer across re-renders with a fresh onClose', async () => {
+    const user = userEvent.setup()
+    const resources = manyResources(2)
+    const toggle = document.createElement('button')
+    toggle.textContent = 'Open sources'
+    document.body.appendChild(toggle)
+    toggle.focus()
+
+    const { rerender } = render(
+      createElement(SourcesSidebar, {
+        resources,
+        highlight: null,
+        variant: 'drawer',
+        open: true,
+        onClose: () => {},
+      }),
+    )
+
+    const closeBtn = screen.getByLabelText(t.closeSources)
+    expect(document.activeElement).toBe(closeBtn)
+
+    // Simulate App re-rendering with a new inline onClose and a highlight flash.
+    const onClose = vi.fn()
+    rerender(
+      createElement(SourcesSidebar, {
+        resources,
+        highlight: { index: 1, key: 1 },
+        variant: 'drawer',
+        open: true,
+        onClose,
+      }),
+    )
+    expect(document.activeElement).toBe(closeBtn)
+
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalled()
+
+    rerender(
+      createElement(SourcesSidebar, {
+        resources,
+        highlight: { index: 1, key: 1 },
+        variant: 'drawer',
+        open: false,
+        onClose,
+      }),
+    )
+    expect(document.activeElement).toBe(toggle)
+    toggle.remove()
+  })
+
   it('treats missing or broken matchMedia as a narrow viewport', () => {
     expect(isNarrowSourcesViewport(null as never)).toBe(true)
     expect(
