@@ -410,6 +410,22 @@ describe('App static markup', () => {
     expect(html).toContain('↗')
     expect(html).toContain(t.opensInNewTab)
   })
+
+  it('docks the sources sidebar flush on wide layouts while centering readable content', () => {
+    mockState({
+      phase: 'done',
+      topic: 'rust async',
+      steps: finishedSteps,
+      resources: [resource],
+      answer: summary,
+    })
+    const html = renderApp()
+    expect(html).toContain('flex min-h-0 w-full flex-1')
+    expect(html).toContain('flex min-h-0 min-w-0 flex-1 flex-col')
+    expect(html).toContain('mx-auto w-full max-w-[45rem]')
+    expect(html).toContain('hidden h-full shrink-0 lg:flex')
+    expect(html).not.toContain('mx-auto flex min-h-0 w-full max-w-[45rem] flex-1 flex-col')
+  })
 })
 
 describe('Status log disclosure', () => {

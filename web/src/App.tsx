@@ -160,40 +160,44 @@ export default function App() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        <main className="mx-auto flex min-h-0 w-full max-w-[45rem] flex-1 flex-col px-4 sm:px-6">
+      <div className="flex min-h-0 w-full flex-1">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <h1 className="sr-only">{t.pageTitle}</h1>
 
           <div ref={centerScrollRef} className="min-h-0 flex-1 overflow-y-auto py-6">
-            {idle ? (
-              <p className="text-muted-foreground mx-auto max-w-md pt-[18vh] text-center text-sm text-balance">
-                {t.intro}
-              </p>
-            ) : (
-              <Progress
-                key={searchKey}
-                state={state}
-                onSearchTopic={searchTopic}
-                onCite={goToSource}
-                selectedSource={selectedSource}
-                selectedResource={selectedResource}
-                resultFormat={resultFormat}
-                onBackFromSource={() => setSelectedSource(null)}
-              />
-            )}
+            <div className="mx-auto w-full max-w-[45rem] px-4 sm:px-6">
+              {idle ? (
+                <p className="text-muted-foreground mx-auto max-w-md pt-[18vh] text-center text-sm text-balance">
+                  {t.intro}
+                </p>
+              ) : (
+                <Progress
+                  key={searchKey}
+                  state={state}
+                  onSearchTopic={searchTopic}
+                  onCite={goToSource}
+                  selectedSource={selectedSource}
+                  selectedResource={selectedResource}
+                  resultFormat={resultFormat}
+                  onBackFromSource={() => setSelectedSource(null)}
+                />
+              )}
+            </div>
           </div>
 
           {!idle && (
-            <StatusLogBar
-              key={`status-${searchKey}`}
-              state={state}
-              onSearchTopic={running ? undefined : searchTopic}
-            />
+            <div className="mx-auto w-full max-w-[45rem] px-4 sm:px-6">
+              <StatusLogBar
+                key={`status-${searchKey}`}
+                state={state}
+                onSearchTopic={running ? undefined : searchTopic}
+              />
+            </div>
           )}
 
           <form
             onSubmit={submit}
-            className="border-border bg-background shrink-0 border-t py-3"
+            className="border-border bg-background mx-auto w-full max-w-[45rem] shrink-0 border-t px-4 py-3 sm:px-6"
           >
             <label htmlFor="topic" className="sr-only">
               {t.topicLabel}
@@ -226,7 +230,7 @@ export default function App() {
         </main>
 
         {resources && resources.length > 0 && (
-          <div className="hidden h-full lg:flex">
+          <div className="hidden h-full shrink-0 lg:flex">
             <SourcesSidebar
               resources={resources}
               highlight={highlight}
