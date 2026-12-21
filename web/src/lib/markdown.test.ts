@@ -52,7 +52,7 @@ describe('parseMarkdownBlocks', () => {
 })
 
 describe('SafeMarkdown', () => {
-  it('renders Markdown without raw HTML or javascript links', () => {
+  it('renders Markdown without executable HTML or javascript links', () => {
     const html = renderToStaticMarkup(
       createElement(SafeMarkdown, {
         markdown: [
@@ -68,12 +68,42 @@ describe('SafeMarkdown', () => {
         ].join('\n'),
       }),
     )
-    expect(html).toContain('<h1')
+    expect(html).toContain('<h3')
     expect(html).toContain('href="https://example.com"')
     expect(html).not.toContain('javascript:')
     expect(html).not.toContain('<script>')
+    expect(html).toContain('&lt;script&gt;')
+    expect(html).toContain('alert(1)')
     expect(html).toContain('<pre')
     expect(html).toContain('const x = 1')
+  })
+
+  it('preserves code generics like Vec<String> and Promise<void>', () => {
+    const html = renderToStaticMarkup(
+      createElement(SafeMarkdown, {
+        markdown: 'Use `Vec<String>` or Promise<void> in docs.',
+      }),
+    )
+    expect(html).toContain('Vec&lt;String&gt;')
+    expect(html).toContain('Promise&lt;void&gt;')
+    expect(html).not.toContain('<String>')
+    expect(html).not.toContain('<void>')
+  })
+
+  it('maps Markdown heading levels to h3–h6 under the app chrome', () => {
+    const html = renderToStaticMarkup(
+      createElement(SafeMarkdown, {
+        markdown: ['# One', '', '## Two', '', '### Three', '', '#### Four', '', '##### Five', '', '###### Six'].join(
+          '\n',
+        ),
+      }),
+    )
+    expect(html).toContain('<h3')
+    expect(html).toContain('<h4')
+    expect(html).toContain('<h5')
+    expect(html).toContain('<h6')
+    expect(html).not.toContain('<h1')
+    expect(html).not.toContain('<h2')
   })
 
   it('does not turn relative or protocol-relative Markdown links into anchors', () => {

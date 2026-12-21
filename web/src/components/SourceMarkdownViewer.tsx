@@ -85,7 +85,7 @@ export function SourceMarkdownViewer({
           onClick={onBack}
           className="text-brand hover:text-brand/80 focus-visible:ring-brand rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
-          {resultFormat === 'summary' ? t.backToSummary : t.backToGuide}
+          <span aria-hidden="true">←</span> {resultFormat === 'summary' ? t.backToSummary : t.backToGuide}
         </button>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -103,7 +103,7 @@ export function SourceMarkdownViewer({
               rel="noopener noreferrer"
               className="bg-brand text-brand-foreground hover:bg-brand/90 focus-visible:ring-brand rounded-full px-3 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
-              {t.openOriginal}
+              {t.openOriginal} <span aria-hidden="true">↗</span>{' '}
               <span className="sr-only">{t.opensInNewTab}</span>
             </a>
           ) : null}

@@ -456,6 +456,62 @@ describe('Status log disclosure', () => {
     expect(screen.getByText(t.showLog)).toBeTruthy()
   })
 
+  it('restores focus to the toggle when Escape closes the drawer from inside it', async () => {
+    const user = userEvent.setup()
+    const state = {
+      phase: 'done' as const,
+      topic: 'learn rust async',
+      steps: finishedSteps,
+      resources: [resource],
+    }
+    render(createElement(StatusLogBar, { state, defaultExpanded: true }))
+    const toggle = screen.getByRole('button', { expanded: true })
+    const drawer = document.getElementById('research-log-drawer')
+    expect(drawer).not.toBeNull()
+    const focusTarget = document.createElement('button')
+    focusTarget.textContent = 'Inside log'
+    drawer!.appendChild(focusTarget)
+    focusTarget.focus()
+    expect(document.activeElement).toBe(focusTarget)
+
+    await user.keyboard('{Escape}')
+    expect(drawer?.hidden).toBe(true)
+    expect(document.activeElement).toBe(toggle)
+    focusTarget.remove()
+  })
+
+  it('scopes role=status to the summary text and avoids duplicating the stage before step 1', () => {
+    const early = {
+      phase: 'running' as const,
+      topic: 'rust async',
+      stage: 'exploring' as const,
+      done: 0,
+      total: 0,
+      steps: [] as typeof finishedSteps,
+    }
+    const earlyHtml = renderToStaticMarkup(createElement(StatusLogBar, { state: early }))
+    expect(earlyHtml).toContain(t.stages.exploring)
+    expect(earlyHtml.match(new RegExp(t.stages.exploring, 'g'))).toHaveLength(1)
+    expect(earlyHtml).toContain('role="status"')
+    expect(earlyHtml).not.toMatch(/role="status"[^>]*>[\s\S]*<button/)
+    expect(earlyHtml).toMatch(/role="status"[^>]*>[\s\S]*?Finding related topics/)
+
+    const withSteps = {
+      phase: 'running' as const,
+      topic: 'rust async',
+      stage: 'searching' as const,
+      done: 1,
+      total: 3,
+      steps: finishedSteps.slice(0, 1),
+    }
+    const withStepsHtml = renderToStaticMarkup(createElement(StatusLogBar, { state: withSteps }))
+    expect(withStepsHtml).toContain(t.stages.searchingProgress(1, 3))
+    expect(withStepsHtml).toContain(finishedSteps[0]!.label)
+    expect(withStepsHtml).toMatch(/role="status"[^>]*>[\s\S]*?Found 3 related topics/)
+    // Toggle button must not itself be the status live region.
+    expect(withStepsHtml).not.toMatch(/<button[^>]*role="status"/)
+  })
+
   it('renders chronological Steps entries for the drawer', () => {
     const html = renderToStaticMarkup(createElement(Steps, { steps: finishedSteps }))
     expect(html).toContain('id="research-steps"')
@@ -1206,7 +1262,7 @@ describe('SourceMarkdownViewer integration', () => {
 
     await user.click(screen.getAllByRole('button', { name: t.citationLabel(1) })[0]!)
     expect(screen.getByRole('button', { name: t.backToGuide })).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 1, name: 'Docs' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 3, name: 'Docs' })).toBeTruthy()
     expect(screen.queryByText('Define Asynchronous Functions')).toBeNull()
 
     await user.click(screen.getByRole('button', { name: t.copyMarkdown }))
@@ -1373,9 +1429,54 @@ describe('SourceMarkdownViewer integration', () => {
     })
     render(createElement(App))
     await user.click(screen.getAllByText('Unsafe')[0]!.closest('button') ?? screen.getAllByText('Unsafe')[0]!)
-    expect(screen.getByRole('heading', { level: 1, name: 'Hi' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: new RegExp(t.openOriginal.replace('↗', '').trim()) })).toBeNull()
+    expect(screen.getByRole('heading', { level: 3, name: 'Hi' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: new RegExp(t.openOriginal) })).toBeNull()
     const viewer = screen.getByRole('heading', { level: 2, name: 'Unsafe' }).closest('article')
     expect(viewer?.querySelector(`a[href]`)).toBeNull()
+  })
+
+  it('resets the center pane scroll when opening or switching sources', async () => {
+    const user = userEvent.setup()
+    const resources = resourcesForViewer()
+    mockState({
+      phase: 'done',
+      topic: 'scroll reset',
+      steps: [],
+      resources,
+      answer: summary,
+    })
+    render(createElement(App))
+    const pane = document.querySelector('.min-h-0.flex-1.overflow-y-auto') as HTMLDivElement | null
+    expect(pane).not.toBeNull()
+    Object.defineProperty(pane!, 'scrollTop', { value: 240, writable: true, configurable: true })
+    expect(pane!.scrollTop).toBe(240)
+
+    await user.click(screen.getByRole('button', { name: t.citationLabel(1) }))
+    expect(pane!.scrollTop).toBe(0)
+
+    Object.defineProperty(pane!, 'scrollTop', { value: 180, writable: true, configurable: true })
+    await user.click(screen.getAllByText('Second')[0]!.closest('button') ?? screen.getAllByText('Second')[0]!)
+    expect(pane!.scrollTop).toBe(0)
+  })
+
+  it('exposes Open original with a spaced accessible name and decorative arrows', async () => {
+    const user = userEvent.setup()
+    mockState({
+      phase: 'done',
+      topic: 'open original a11y',
+      steps: [],
+      resources: resourcesForViewer(),
+      answer: summary,
+    })
+    render(createElement(App))
+    await user.click(screen.getByRole('button', { name: t.citationLabel(1) }))
+
+    const open = screen.getByRole('link', { name: `${t.openOriginal} ${t.opensInNewTab}` })
+    expect(open.getAttribute('href')).toBe('https://example.com/docs')
+    const arrow = open.querySelector('[aria-hidden="true"]')
+    expect(arrow?.textContent).toBe('↗')
+
+    const back = screen.getByRole('button', { name: t.backToSummary })
+    expect(back.querySelector('[aria-hidden="true"]')?.textContent).toBe('←')
   })
 })

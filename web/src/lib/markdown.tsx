@@ -39,10 +39,8 @@ export function parseInlineMarkdown(text: string): InlinePart[] {
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   return parseInlineMarkdown(text).map((part, i) => {
     const key = `${keyPrefix}-${i}`
-    if (typeof part === 'string') {
-      // Strip raw angle-bracket HTML-looking tags instead of rendering them.
-      return part.replace(/<\/?[a-zA-Z][^>]*>/g, '')
-    }
+    // React text nodes escape angle brackets; keep generics like Vec<String> intact.
+    if (typeof part === 'string') return part
     if (part.type === 'code') {
       return (
         <code key={key} className="bg-muted rounded px-1 py-0.5 font-mono text-[0.9em]">
@@ -160,7 +158,9 @@ export function SafeMarkdown({ markdown }: { markdown: string }) {
       {blocks.map((block, index) => {
         const key = `b-${index}`
         if (block.type === 'heading') {
-          const tag = `h${Math.min(6, Math.max(1, block.level))}` as keyof HTMLElementTagNameMap
+          // Sit under App <h1> and SourceMarkdownViewer <h2>: #→h3 … ####+→h6.
+          const tagLevel = Math.min(6, Math.max(3, block.level + 2))
+          const tag = `h${tagLevel}` as keyof HTMLElementTagNameMap
           const className =
             block.level <= 2
               ? 'text-foreground text-lg font-semibold'

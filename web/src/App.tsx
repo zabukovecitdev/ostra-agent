@@ -60,6 +60,7 @@ export default function App() {
   const resources = !idle && 'resources' in state ? state.resources : undefined
   const answer = !idle && 'answer' in state ? state.answer : undefined
   const pendingScrollRef = useRef<number | null>(null)
+  const centerScrollRef = useRef<HTMLDivElement>(null)
 
   // A failed run shows a toast that says what went wrong and what to check.
   // The fixed id keeps one toast on screen, even when the error repeats.
@@ -83,6 +84,12 @@ export default function App() {
     const timer = window.setTimeout(() => setHighlight(null), 1600)
     return () => window.clearTimeout(timer)
   }, [highlight])
+
+  // Opening or switching sources should start the pane at the top of that page.
+  useEffect(() => {
+    if (selectedSource === null) return
+    if (centerScrollRef.current) centerScrollRef.current.scrollTop = 0
+  }, [selectedSource])
 
   useIsomorphicLayoutEffect(() => {
     const index = pendingScrollRef.current
@@ -157,7 +164,7 @@ export default function App() {
         <main className="mx-auto flex min-h-0 w-full max-w-[45rem] flex-1 flex-col px-4 sm:px-6">
           <h1 className="sr-only">{t.pageTitle}</h1>
 
-          <div className="min-h-0 flex-1 overflow-y-auto py-6">
+          <div ref={centerScrollRef} className="min-h-0 flex-1 overflow-y-auto py-6">
             {idle ? (
               <p className="text-muted-foreground mx-auto max-w-md pt-[18vh] text-center text-sm text-balance">
                 {t.intro}
@@ -387,6 +394,7 @@ export function StatusLogBar({
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded)
   const drawerId = 'research-log-drawer'
+  const toggleRef = useRef<HTMLButtonElement>(null)
   const running = state.phase === 'running'
   const failed = state.phase === 'error'
   const steps = state.steps
@@ -397,14 +405,25 @@ export function StatusLogBar({
   useEffect(() => {
     if (!expanded) return
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setExpanded(false)
+      if (event.key !== 'Escape') return
+      const drawer = document.getElementById(drawerId)
+      const focusInDrawer = Boolean(
+        drawer &&
+          document.activeElement instanceof Node &&
+          drawer.contains(document.activeElement),
+      )
+      setExpanded(false)
+      if (focusInDrawer) {
+        requestAnimationFrame(() => toggleRef.current?.focus())
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [expanded])
 
+  // Before the first step lands, the stage heading alone is enough — avoid duplicating it.
   const summaryLine = running
-    ? (latest?.label ?? stageLabel(state))
+    ? (latest?.label ?? (steps.length === 0 ? null : stageLabel(state)))
     : failed
       ? t.errors[state.code].title
       : steps.length > 0
@@ -434,10 +453,10 @@ export function StatusLogBar({
           'border-border flex items-center gap-2 border-t px-2 py-2',
           failed ? 'bg-destructive/5' : 'bg-card',
         )}
-        role="status"
         aria-label={t.statusBarLabel}
       >
         <button
+          ref={toggleRef}
           type="button"
           className="hover:bg-muted/70 focus-visible:ring-brand flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
           aria-expanded={expanded}
@@ -457,19 +476,27 @@ export function StatusLogBar({
           )}
           <span className="min-w-0 flex-1">
             {running && (
-              <span className="text-brand block truncate text-xs font-medium">{stageLabel(state)}</span>
+              <span
+                role={summaryLine === null ? 'status' : undefined}
+                className="text-brand block truncate text-xs font-medium"
+              >
+                {stageLabel(state)}
+              </span>
             )}
             {failed && (
               <span className="text-destructive block truncate text-xs font-medium">{t.runFailed}</span>
             )}
-            <span
-              className={cn(
-                'block truncate text-sm',
-                running || failed ? 'text-muted-foreground' : 'text-foreground',
-              )}
-            >
-              {summaryLine}
-            </span>
+            {summaryLine !== null && (
+              <span
+                role="status"
+                className={cn(
+                  'block truncate text-sm',
+                  running || failed ? 'text-muted-foreground' : 'text-foreground',
+                )}
+              >
+                {summaryLine}
+              </span>
+            )}
           </span>
           <span
             className={cn(
