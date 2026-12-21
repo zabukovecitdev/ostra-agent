@@ -133,6 +133,7 @@ text in the reader's language. The `message` is the same English line the CLI pr
 | `langfuse_auth` | Langfuse rejected `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` |
 | `langfuse_unreachable` | Langfuse could not be reached or failed its TLS check |
 | `langfuse_prompt_missing` | A prompt with the `production` label is missing (run `scripts/upload_prompts.py`) |
+| `langfuse_prompt_type` | A prompt labelled `production` exists but is not `type="chat"` (delete the text prompt in the Langfuse UI, then run `scripts/upload_prompts.py`) |
 | `langfuse_error` | Langfuse answered a prompt fetch with another error |
 | `internal` | Anything else. The message is generic and the details are only in the API log |
 
@@ -299,7 +300,7 @@ LANGFUSE_SECRET_KEY=sk-lf-...
 
 ### Prompts
 
-The agent uses text prompts, each in the version labelled `production`:
+The agent uses chat prompts (`system` + `user` roles), each in the version labelled `production`:
 
 | Name | Used by | Variables |
 | --- | --- | --- |
@@ -316,11 +317,15 @@ To create them, run this once on the host. The script is not in the Docker image
 uv run python scripts/upload_prompts.py
 ```
 
-It uploads the starting texts (in the script) as version 1 of each prompt, labelled `production`.
-It skips a prompt that already exists in Langfuse. `--force` uploads it anyway as a new version and
-moves the `production` label to it, which replaces what you edited in the UI.
+If Langfuse still has an older `type="text"` prompt under any of these names, delete that prompt
+in the Langfuse UI first. The upload script never falls back to text, and `--force` cannot replace
+a text prompt with a chat one.
+
+It uploads the starting chat prompts (in the script) as version 1 of each prompt, labelled
+`production`. It skips a chat prompt that already exists in Langfuse. `--force` uploads it anyway
+as a new version and moves the `production` label to it, which replaces what you edited in the UI.
 From then on, edit the prompts in the Langfuse UI (Prompts), and move the `production` label to the
-version the agent should use. You can also create them by hand in the UI: type "Text", the names and
+version the agent should use. You can also create them by hand in the UI: type "Chat", the names and
 variables above. If you rename or remove a variable in the UI, the agent does not notice: the
 `{{name}}` text is sent to the model as it is. Keep the variable names in the table.
 
@@ -403,7 +408,7 @@ The graph is `build_research_agent()` in `graph.py`. The steps are functions in 
 - **A node.** Write a function that reads `State` and returns the keys it changes. Register it in
   `build_research_agent()` with `add_node`, then connect it with `add_edge` or `add_conditional_edges`,
   the same way `expand_topics` and `search` are wired.
-- **A prompt.** Add a `*_PROMPT_NAME` constant in `prompts.py` and the starting text in
+- **A prompt.** Add a `*_PROMPT_NAME` constant in `prompts.py` and the starting chat messages in
   `scripts/upload_prompts.py`. From the node, call `ask(Schema, that_name, ...)`. Upload it with the
   script on the host, then edit later versions in the Langfuse UI. The agent loads the version
   labelled `production`.

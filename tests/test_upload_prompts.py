@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
-from langfuse.api import Prompt_Chat, Prompt_Text
+from langfuse.api import NotFoundError, Prompt_Chat, Prompt_Text
 from langfuse.api.core import ApiError
 from langfuse.model import ChatPromptClient, TextPromptClient
 
@@ -17,7 +17,7 @@ UNTRUSTED_VARS = (
     "{{markdown}}",
     "{{notes}}",
 )
-TRUSTED_VARS = ("{{k}}", "{{mode}}")
+TRUSTED_VARS = ("{{k}}",)
 EXPECTED_NAMES = {
     "related-topics",
     "plan-queries",
@@ -25,6 +25,7 @@ EXPECTED_NAMES = {
     "extract-notes",
     "write-answer",
 }
+TRICKY_VALUE = "a {brace} and {{mustache}}\nsecond line"
 
 
 def load_upload_prompts():
@@ -75,12 +76,16 @@ class FakeLangfuse:
         self.existing = existing
         self.create_error = create_error
         self.created = []
+        self.asked = []
 
-    def get_prompt(self, name, cache_ttl_seconds=0, **_kwargs):
+    def get_prompt(self, name, label=None, cache_ttl_seconds=0, **_kwargs):
+        self.asked.append({"name": name, "label": label, "cache_ttl_seconds": cache_ttl_seconds})
         if self.existing is None:
-            from langfuse.api import NotFoundError
-
             raise NotFoundError(body={"message": "missing"})
+        if isinstance(self.existing, dict):
+            if name not in self.existing:
+                raise NotFoundError(body={"message": "missing"})
+            return self.existing[name]
         if callable(self.existing):
             return self.existing(name)
         return self.existing
@@ -133,6 +138,12 @@ def test_untrusted_variables_are_wrapped_in_xml_user_tags():
             assert f"</{tag}>" in user, (name, tag)
 
 
+def test_write_answer_system_refers_to_page_notes_tag():
+    system = upload_prompts.WRITE_ANSWER_SYSTEM
+    assert "from the notes above" not in system
+    assert "<page_notes>" in system
+
+
 def test_upload_creates_chat_prompts_with_production_label(monkeypatch):
     langfuse = FakeLangfuse()
     monkeypatch.setattr(upload_prompts, "start_langfuse", lambda: langfuse)
@@ -140,6 +151,8 @@ def test_upload_creates_chat_prompts_with_production_label(monkeypatch):
     upload_prompts.upload(force=False)
 
     assert len(langfuse.created) == 5
+    assert {asked["name"] for asked in langfuse.asked} == EXPECTED_NAMES
+    assert all(asked["label"] == upload_prompts.PROMPT_LABEL for asked in langfuse.asked)
     for created in langfuse.created:
         assert created["type"] == "chat"
         assert created["labels"] == ["production"]
@@ -177,6 +190,25 @@ def test_rejects_existing_text_prompt_without_falling_back(monkeypatch, capsys, 
     assert "does not fall back to type='text'" in err
 
 
+def test_upload_prechecks_all_prompts_before_any_create(monkeypatch, capsys):
+    """A later text prompt must fail before any earlier prompt is uploaded."""
+    # Only write-answer exists as text; earlier names are missing so they would upload first
+    # without a pre-check.
+    langfuse = FakeLangfuse(existing={"write-answer": text_client("write-answer")})
+    monkeypatch.setattr(upload_prompts, "start_langfuse", lambda: langfuse)
+
+    with pytest.raises(SystemExit) as exited:
+        upload_prompts.upload(force=False)
+
+    assert exited.value.code == 1
+    assert langfuse.created == []
+    assert {asked["name"] for asked in langfuse.asked} == EXPECTED_NAMES
+    assert all(asked["label"] == upload_prompts.PROMPT_LABEL for asked in langfuse.asked)
+    err = capsys.readouterr().err
+    assert "write-answer" in err
+    assert "Delete the existing text prompt in the Langfuse UI" in err
+
+
 def test_create_chat_prompt_rejects_type_mismatch_from_langfuse(monkeypatch, capsys):
     langfuse = FakeLangfuse(
         create_error=ApiError(
@@ -201,8 +233,47 @@ def test_create_chat_prompt_rejects_type_mismatch_from_langfuse(monkeypatch, cap
 
 
 def test_is_chat_type_rejected_detects_type_conflict_errors():
-    mismatch = ApiError(status_code=400, body={"message": "Prompt type mismatch"})
-    other = ApiError(status_code=500, body={"message": "server down"})
+    mismatch_400 = ApiError(status_code=400, body={"message": "Prompt type mismatch"})
+    mismatch_409 = ApiError(status_code=409, body={"message": "cannot change type from text to chat"})
+    mismatch_500 = ApiError(status_code=500, body={"message": "Prompt type mismatch"})
+    other_500 = ApiError(status_code=500, body={"message": "server down"})
 
-    assert upload_prompts.is_chat_type_rejected(mismatch)
-    assert not upload_prompts.is_chat_type_rejected(other)
+    assert upload_prompts.is_chat_type_rejected(mismatch_400)
+    assert upload_prompts.is_chat_type_rejected(mismatch_409)
+    assert not upload_prompts.is_chat_type_rejected(mismatch_500)
+    assert not upload_prompts.is_chat_type_rejected(other_500)
+
+
+def test_prompt_templates_compile_with_tricky_user_values():
+    for name, messages in upload_prompts.PROMPTS:
+        client = ChatPromptClient(
+            prompt=Prompt_Chat(
+                name=name,
+                prompt=list(messages),
+                version=1,
+                config={},
+                labels=["production"],
+                tags=[],
+                type="chat",
+            )
+        )
+        variables: dict[str, object] = {"topic": TRICKY_VALUE}
+        if "{{k}}" in messages[0]["content"]:
+            variables["k"] = 3
+        if "{{candidates}}" in messages[1]["content"]:
+            variables["candidates"] = TRICKY_VALUE
+        if "{{title}}" in messages[1]["content"]:
+            variables["title"] = TRICKY_VALUE
+        if "{{url}}" in messages[1]["content"]:
+            variables["url"] = TRICKY_VALUE
+        if "{{markdown}}" in messages[1]["content"]:
+            variables["markdown"] = TRICKY_VALUE
+        if "{{notes}}" in messages[1]["content"]:
+            variables["notes"] = TRICKY_VALUE
+
+        compiled = client.compile(**variables)
+
+        assert [message["role"] for message in compiled] == ["system", "user"], name
+        user = compiled[1]["content"]
+        assert TRICKY_VALUE in user, name
+        assert "{{topic}}" not in user, name

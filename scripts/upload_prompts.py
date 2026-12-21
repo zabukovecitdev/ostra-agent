@@ -20,6 +20,7 @@ Langfuse UI first. It never falls back to `type="text"`, and `--force` cannot re
 import ssl
 import sys
 from collections.abc import Sequence
+from http import HTTPStatus
 from typing import Literal
 
 import httpx
@@ -146,9 +147,9 @@ Choose the format:
 
 Rules:
 - overview.text: short intro for a guide, or the full summary for a summary. Never leave it empty.
-- overview.sources: cite at least one 1-based index from the notes above.
-- Each guide step's sources: cite at least one 1-based index from the notes above.
-- Only use indexes that appear in the notes. Prefer the most relevant ones.
+- overview.sources: cite at least one 1-based index from the notes in <page_notes>.
+- Each guide step's sources: cite at least one 1-based index from the notes in <page_notes>.
+- Only use indexes that appear in <page_notes>. Prefer the most relevant ones.
 - next_topics: a few related things to learn next (empty list if none).
 - Output only JSON matching the given schema.
 
@@ -215,17 +216,20 @@ def upload(force: bool) -> None:
     """Uploads the starting chat prompts, skipping chat ones Langfuse already has.
 
     An existing `type="text"` prompt always fails with a clear error, with or without
-    `--force`. `--force` only replaces an existing chat prompt.
+    `--force`. `--force` only replaces an existing chat prompt. All five prompts are
+    checked before any upload, so a later text prompt does not leave earlier ones uploaded.
 
     Args:
         force: When True, upload again and move the `production` label.
     """
     langfuse = start_langfuse()
-    for name, messages in PROMPTS:
-        existing = get_existing_prompt(langfuse, name)
+    existing_by_name = {name: get_existing_prompt(langfuse, name) for name, _ in PROMPTS}
+    for name, existing in existing_by_name.items():
         if isinstance(existing, TextPromptClient):
             print(CHAT_TYPE_REJECTED.format(name=name), file=sys.stderr)
             sys.exit(1)
+    for name, messages in PROMPTS:
+        existing = existing_by_name[name]
         if not force and isinstance(existing, ChatPromptClient):
             print(f"{name}: already in Langfuse, skipped (use --force to replace it)")
             continue
@@ -263,12 +267,14 @@ def is_chat_type_rejected(error: ApiError) -> bool:
         error: The error from `create_prompt`.
 
     Returns:
-        True when the error looks like a prompt-type conflict.
+        True when the status is 400 or 409 and the error looks like a prompt-type conflict.
     """
+    if error.status_code not in (HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT):
+        return False
     text = f"{error} {getattr(error, 'body', '')}".lower()
     type_hints = ("type", "text", "chat", "prompt")
-    return any(hint in text for hint in ("type mismatch", "cannot change type", "prompt type")) or (
-        getattr(error, "status_code", None) in (400, 409) and all(h in text for h in type_hints)
+    return any(hint in text for hint in ("type mismatch", "cannot change type", "prompt type")) or all(
+        hint in text for hint in type_hints
     )
 
 
@@ -298,7 +304,7 @@ def get_existing_prompt(langfuse: Langfuse, name: str) -> PromptClient | None:
         A `ChatPromptClient` or `TextPromptClient`, or None when it is missing.
     """
     try:
-        return langfuse.get_prompt(name, cache_ttl_seconds=0)
+        return langfuse.get_prompt(name, label=PROMPT_LABEL, cache_ttl_seconds=0)
     except NotFoundError:
         return None
 
