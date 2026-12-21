@@ -23,6 +23,7 @@ export const de: Messages = {
     (sources > 0
       ? ` · ${plural('de', sources, { one: '{n} Quelle', other: '{n} Quellen' })}`
       : ''),
+  runFailed: 'Recherche fehlgeschlagen',
   stages: {
     exploring: 'Suche verwandte Themen',
     planning: 'Plane Suchanfragen',

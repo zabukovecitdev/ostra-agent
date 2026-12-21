@@ -370,6 +370,8 @@ describe('App static markup', () => {
     expect(html).toMatch(/id="research-log-drawer"[^>]*\bhidden\b/)
     expect(html).toContain(t.somethingWentWrong)
     expect(html).toContain(t.errors.gateway_unreachable.title)
+    expect(html).toContain(t.runFailed)
+    expect(html).not.toContain('bg-success-soft')
     expect(html).toContain('Docs')
   })
 
@@ -446,6 +448,25 @@ describe('Status log disclosure', () => {
     expect(html).toContain('Found 3 related topics')
     expect(html).toContain('Searched “learn rust async”')
     expect(html).toContain('Read tokio.rs')
+  })
+
+  it('shows an error badge instead of the green success check when the run failed', () => {
+    const state = {
+      phase: 'error' as const,
+      topic: 'rust async',
+      steps: finishedSteps,
+      code: 'gateway_unreachable' as const,
+      resources: [resource],
+    }
+    const html = renderToStaticMarkup(createElement(StatusLogBar, { state }))
+    expect(html).toContain(t.runFailed)
+    expect(html).toContain(t.errors.gateway_unreachable.title)
+    expect(html).toContain('bg-destructive/10')
+    expect(html).toContain('text-destructive')
+    expect(html).toContain('bg-destructive/5')
+    expect(html).not.toContain('bg-success-soft')
+    expect(html).not.toContain('text-success-foreground')
+    expect(html).not.toContain(t.runSummary(finishedSteps.length, 1))
   })
 })
 

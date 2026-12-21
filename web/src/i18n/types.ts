@@ -51,6 +51,8 @@ export type Messages = {
   statusBarLabel: string
   /** Concise finished-run summary in the status bar. */
   runSummary: (steps: number, sources: number) => string
+  /** Short status-bar label when a run ends in error. */
+  runFailed: string
   stages: {
     exploring: string
     planning: string

@@ -30,6 +30,7 @@ export const sl: Messages = {
           other: '{n} virov',
         })}`
       : ''),
+  runFailed: 'Iskanje ni uspelo',
   stages: {
     exploring: 'Iščem sorodne teme',
     planning: 'Načrtujem iskanja',

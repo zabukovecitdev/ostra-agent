@@ -300,6 +300,7 @@ export function StatusLogBar({
   const [expanded, setExpanded] = useState(defaultExpanded)
   const drawerId = 'research-log-drawer'
   const running = state.phase === 'running'
+  const failed = state.phase === 'error'
   const steps = state.steps
   const resources = 'resources' in state ? state.resources : undefined
   const sourceCount = resources?.length ?? 0
@@ -316,9 +317,11 @@ export function StatusLogBar({
 
   const summaryLine = running
     ? (latest?.label ?? stageLabel(state))
-    : steps.length > 0
-      ? t.runSummary(steps.length, sourceCount)
-      : t.completedSteps(0)
+    : failed
+      ? t.errors[state.code].title
+      : steps.length > 0
+        ? t.runSummary(steps.length, sourceCount)
+        : t.completedSteps(0)
 
   const toggleLabel = running
     ? t.logToggle(steps.length)
@@ -339,7 +342,10 @@ export function StatusLogBar({
       </div>
 
       <div
-        className="border-border bg-card flex items-center gap-2 border-t px-2 py-2"
+        className={cn(
+          'border-border flex items-center gap-2 border-t px-2 py-2',
+          failed ? 'bg-destructive/5' : 'bg-card',
+        )}
         role="status"
         aria-label={t.statusBarLabel}
       >
@@ -352,6 +358,10 @@ export function StatusLogBar({
         >
           {running ? (
             <span className="status-spinner size-4 shrink-0 rounded-full" aria-hidden />
+          ) : failed ? (
+            <span className="bg-destructive/10 text-destructive flex size-5 shrink-0 items-center justify-center rounded-full">
+              <CircleAlert className="size-3" aria-hidden />
+            </span>
           ) : (
             <span className="bg-success-soft text-success-foreground flex size-5 shrink-0 items-center justify-center rounded-full">
               <Check className="size-3" strokeWidth={2.5} aria-hidden />
@@ -361,16 +371,26 @@ export function StatusLogBar({
             {running && (
               <span className="text-brand block truncate text-xs font-medium">{stageLabel(state)}</span>
             )}
+            {failed && (
+              <span className="text-destructive block truncate text-xs font-medium">{t.runFailed}</span>
+            )}
             <span
               className={cn(
                 'block truncate text-sm',
-                running ? 'text-muted-foreground' : 'text-foreground',
+                running || failed ? 'text-muted-foreground' : 'text-foreground',
               )}
             >
               {summaryLine}
             </span>
           </span>
-          <span className="text-brand shrink-0 text-xs font-medium">{toggleLabel}</span>
+          <span
+            className={cn(
+              'shrink-0 text-xs font-medium',
+              failed ? 'text-destructive' : 'text-brand',
+            )}
+          >
+            {toggleLabel}
+          </span>
           <ChevronDown
             aria-hidden
             className={cn(

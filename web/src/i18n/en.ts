@@ -23,6 +23,7 @@ export const en: Messages = {
     (sources > 0
       ? ` · ${plural('en', sources, { one: '{n} source', other: '{n} sources' })}`
       : ''),
+  runFailed: 'Research failed',
   stages: {
     exploring: 'Finding related topics',
     planning: 'Planning searches',

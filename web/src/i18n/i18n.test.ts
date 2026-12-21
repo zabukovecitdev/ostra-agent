@@ -81,6 +81,7 @@ describe('catalogs', () => {
       expect(messages.statusBarLabel, locale).toBeTruthy()
       expect(messages.runSummary(3, 2), locale).toContain('3')
       expect(messages.runSummary(3, 2), locale).toContain('2')
+      expect(messages.runFailed, locale).toBeTruthy()
       expect(messages.closeToast, locale).toBeTruthy()
       expect(messages.notificationsLabel, locale).toBeTruthy()
       expect(messages.opensInNewTab, locale).toBeTruthy()
