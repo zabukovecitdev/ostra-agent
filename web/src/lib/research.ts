@@ -29,6 +29,8 @@ export type TrackedResource = Resource & {
   fetchStatus: FetchStatus
   /** Crawl failure message from a `read` event, when present. */
   error: string
+  /** Full crawled Markdown from a successful `read` event. */
+  markdown: string
 }
 
 /** Initial sidebar status for each ranked link. Videos are never crawled. */
@@ -37,6 +39,7 @@ export function trackResources(resources: Resource[]): TrackedResource[] {
     ...resource,
     fetchStatus: resource.kind === 'video' ? 'skipped_video' : 'not_fetched',
     error: '',
+    markdown: '',
   }))
 }
 
@@ -108,6 +111,8 @@ export type ResearchEvent =
       /** 1-based ranked index when the API sends it. */
       index?: number
       error?: string
+      /** Full crawled Markdown when the read succeeded. */
+      markdown?: string
     }
   | { type: 'answer'; answer: Answer }
   | { type: 'error'; code: ErrorCode }
@@ -295,6 +300,7 @@ export function applyReadStatus(
   if (index < 0) return resources
 
   const error = typeof event.error === 'string' ? event.error : ''
+  const markdown = typeof event.markdown === 'string' ? event.markdown : ''
   const updated = resources.map((resource, i) => {
     if (i !== index) return resource
     if (resource.fetchStatus === 'skipped_video') return resource
@@ -302,6 +308,7 @@ export function applyReadStatus(
       ...resource,
       fetchStatus: event.ok ? ('read' as const) : ('failed' as const),
       error: event.ok ? '' : error,
+      markdown: event.ok ? markdown : '',
     }
   })
   // Stop advancing when the batch is complete or another source is already in flight.
@@ -447,6 +454,7 @@ export function useResearch(maxLinks = 10) {
           total?: number
           index?: number
           error?: string
+          markdown?: string
         } | null
         if (!payload || typeof payload.url !== 'string') return
         if (typeof payload.ok !== 'boolean' || typeof payload.done !== 'number' || typeof payload.total !== 'number') {
@@ -460,6 +468,7 @@ export function useResearch(maxLinks = 10) {
           total: payload.total,
           ...(typeof payload.index === 'number' ? { index: payload.index } : {}),
           ...(typeof payload.error === 'string' ? { error: payload.error } : {}),
+          ...(typeof payload.markdown === 'string' ? { markdown: payload.markdown } : {}),
         })
       })
 

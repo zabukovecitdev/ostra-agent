@@ -1132,3 +1132,133 @@ describe('GuideStepCard', () => {
     expect(html).not.toContain(`aria-label="${t.citationLabel(99)}"`)
   })
 })
+
+describe('SourceMarkdownViewer integration', () => {
+  beforeEach(() => {
+    useResearchMock.mockReset()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  function resourcesForViewer() {
+    return [
+      {
+        ...trackResources([resourceBase])[0]!,
+        fetchStatus: 'read' as const,
+        markdown: '# Docs\n\nSafe [link](https://example.com).\n\n<script>nope</script>',
+      },
+      {
+        ...trackResources([
+          {
+            url: 'https://example.com/two',
+            title: 'Second',
+            kind: 'article' as const,
+            reason: 'r',
+          },
+        ])[0]!,
+        fetchStatus: 'failed' as const,
+        error: 'Mock crawl failed',
+        markdown: '',
+      },
+      {
+        ...trackResources([
+          {
+            url: 'https://example.com/video',
+            title: 'Talk',
+            kind: 'video' as const,
+            reason: 'r',
+          },
+        ])[0]!,
+        fetchStatus: 'skipped_video' as const,
+      },
+      {
+        ...trackResources([
+          {
+            url: 'https://example.com/skip',
+            title: 'Skipped',
+            kind: 'article' as const,
+            reason: 'r',
+          },
+        ])[0]!,
+        fetchStatus: 'not_fetched' as const,
+      },
+    ]
+  }
+
+  it('opens Markdown from a citation, switches sources in the sidebar, and preserves guide step mode', async () => {
+    const user = userEvent.setup()
+    const resources = resourcesForViewer()
+    mockState({
+      phase: 'done',
+      topic: 'learn rust async',
+      steps: finishedSteps,
+      resources,
+      answer: guide,
+    })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText },
+    })
+
+    render(createElement(App))
+
+    await user.click(screen.getByRole('button', { name: t.allSteps }))
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+
+    await user.click(screen.getAllByRole('button', { name: t.citationLabel(1) })[0]!)
+    expect(screen.getByRole('button', { name: t.backToGuide })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Docs' })).toBeTruthy()
+    expect(screen.queryByText('Define Asynchronous Functions')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: t.copyMarkdown }))
+    expect(writeText).toHaveBeenCalledWith(resources[0]!.markdown)
+    expect(screen.getByText(t.copied)).toBeTruthy()
+
+    const secondRows = screen.getAllByText('Second')
+    await user.click(secondRows[0]!.closest('button') ?? secondRows[0]!)
+    expect(screen.getByText(t.sourceFailedTitle)).toBeTruthy()
+    expect(screen.getByText('Mock crawl failed')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: t.backToGuide }))
+    expect(screen.getByText('Define Asynchronous Functions')).toBeTruthy()
+    expect(screen.getByRole('button', { name: t.allSteps }).getAttribute('aria-pressed')).toBe('true')
+    vi.unstubAllGlobals()
+  })
+
+  it('shows skipped video and not-fetched states from the sidebar', async () => {
+    const user = userEvent.setup()
+    mockState({
+      phase: 'done',
+      topic: 'tokio',
+      steps: [],
+      resources: resourcesForViewer(),
+      answer: summary,
+    })
+    render(createElement(App))
+
+    await user.click(screen.getAllByText('Talk')[0]!.closest('button') ?? screen.getAllByText('Talk')[0]!)
+    expect(screen.getByRole('button', { name: t.backToSummary })).toBeTruthy()
+    expect(screen.getByText(t.sourceSkippedVideo)).toBeTruthy()
+
+    await user.click(
+      screen.getAllByText('Skipped')[0]!.closest('button') ?? screen.getAllByText('Skipped')[0]!,
+    )
+    expect(screen.getByText(t.sourceNotFetched)).toBeTruthy()
+  })
+
+  it('marks the selected sidebar row with aria-current', async () => {
+    const user = userEvent.setup()
+    mockState({
+      phase: 'done',
+      topic: 'tokio',
+      steps: [],
+      resources: resourcesForViewer(),
+      answer: summary,
+    })
+    render(createElement(App))
+    await user.click(screen.getByRole('button', { name: t.citationLabel(1) }))
+    const current = document.querySelector('[aria-current="true"]')
+    expect(current).not.toBeNull()
+    expect(current?.textContent).toContain('Docs')
+  })
+})

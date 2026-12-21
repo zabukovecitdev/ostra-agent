@@ -10,6 +10,7 @@ import {
 import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { SourceMarkdownViewer } from '@/components/SourceMarkdownViewer'
 import { SourcesSidebar, sourceElementId } from '@/components/SourcesSidebar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,6 +35,8 @@ export function isNarrowSourcesViewport(
   }
 }
 
+type GuideViewMode = 'one' | 'all'
+
 /** Keeps 1-based source indexes that fall inside the current result list. */
 export function validSourceIndexes(sources: number[], sourceCount: number): number[] {
   return sources.filter((index) => index >= 1 && index <= sourceCount)
@@ -50,10 +53,12 @@ export default function App() {
   const [searchKey, setSearchKey] = useState(0)
   const [highlight, setHighlight] = useState<SourceHighlight | null>(null)
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [selectedSource, setSelectedSource] = useState<number | null>(null)
   const { state, start } = useResearch()
   const idle = state.phase === 'idle'
   const running = state.phase === 'running'
   const resources = !idle && 'resources' in state ? state.resources : undefined
+  const answer = !idle && 'answer' in state ? state.answer : undefined
   const pendingScrollRef = useRef<number | null>(null)
 
   // A failed run shows a toast that says what went wrong and what to check.
@@ -70,6 +75,7 @@ export default function App() {
   useEffect(() => {
     setHighlight(null)
     setSourcesOpen(false)
+    setSelectedSource(null)
   }, [searchKey])
 
   useEffect(() => {
@@ -107,12 +113,19 @@ export default function App() {
 
   function goToSource(index: number) {
     pendingScrollRef.current = index
-    // Only the narrow layout uses the slide-over drawer; desktop keeps the dock open.
-    if (isNarrowSourcesViewport()) setSourcesOpen(true)
+    setSelectedSource(index)
+    setSourcesOpen(false)
     setHighlight((prev) => nextSourceHighlight(prev, index))
   }
 
   const closeSources = useCallback(() => setSourcesOpen(false), [])
+
+  const resultFormat: 'guide' | 'summary' =
+    answer?.format === 'guide' && answer.steps.length > 0 ? 'guide' : 'summary'
+  const selectedResource =
+    selectedSource !== null && resources && selectedSource >= 1 && selectedSource <= resources.length
+      ? resources[selectedSource - 1]
+      : undefined
 
   return (
     <div className="bg-background flex h-dvh flex-col overflow-hidden">
@@ -155,6 +168,10 @@ export default function App() {
                 state={state}
                 onSearchTopic={searchTopic}
                 onCite={goToSource}
+                selectedSource={selectedSource}
+                selectedResource={selectedResource}
+                resultFormat={resultFormat}
+                onBackFromSource={() => setSelectedSource(null)}
               />
             )}
           </div>
@@ -203,7 +220,13 @@ export default function App() {
 
         {resources && resources.length > 0 && (
           <div className="hidden h-full lg:flex">
-            <SourcesSidebar resources={resources} highlight={highlight} variant="dock" />
+            <SourcesSidebar
+              resources={resources}
+              highlight={highlight}
+              selectedIndex={selectedSource}
+              variant="dock"
+              onSelect={goToSource}
+            />
           </div>
         )}
       </div>
@@ -212,9 +235,11 @@ export default function App() {
         <SourcesSidebar
           resources={resources}
           highlight={highlight}
+          selectedIndex={selectedSource}
           variant="drawer"
           open={sourcesOpen}
           onClose={closeSources}
+          onSelect={goToSource}
         />
       )}
 
@@ -264,40 +289,66 @@ function Progress({
   state,
   onSearchTopic,
   onCite,
+  selectedSource,
+  selectedResource,
+  resultFormat,
+  onBackFromSource,
 }: {
   state: Exclude<ResearchState, { phase: 'idle' }>
   onSearchTopic: (topic: string) => void
   onCite: (index: number) => void
+  selectedSource: number | null
+  selectedResource?: import('@/lib/research').TrackedResource
+  resultFormat: 'guide' | 'summary'
+  onBackFromSource: () => void
 }) {
   const resources = 'resources' in state ? state.resources : undefined
   const answer = 'answer' in state ? state.answer : undefined
   const running = state.phase === 'running'
+  // Kept above the source/guide swap so Back restores the same step and view mode.
+  const [guideMode, setGuideMode] = useState<GuideViewMode>('one')
+  const [guideStepIndex, setGuideStepIndex] = useState(0)
 
   return (
     <section className="flex w-full flex-col" aria-live="polite">
-      <header className="mb-6">
-        <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t.topicLabel}</p>
-        <h2 className="text-foreground mt-1 text-xl font-semibold text-balance">{state.topic}</h2>
-      </header>
-
-      {answer && (
-        <AnswerView
-          answer={answer}
-          sourceCount={resources?.length ?? 0}
-          onCite={onCite}
-          onSearchTopic={onSearchTopic}
-          searchDisabled={running}
+      {selectedSource !== null && selectedResource ? (
+        <SourceMarkdownViewer
+          index={selectedSource}
+          resource={selectedResource}
+          resultFormat={resultFormat}
+          onBack={onBackFromSource}
         />
-      )}
+      ) : (
+        <>
+          <header className="mb-6">
+            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t.topicLabel}</p>
+            <h2 className="text-foreground mt-1 text-xl font-semibold text-balance">{state.topic}</h2>
+          </header>
 
-      {state.phase === 'error' && (
-        <div className="fade-up text-muted-foreground mt-8 flex items-start gap-3 text-sm">
-          <CircleAlert className="text-destructive mt-0.5 size-4 shrink-0" aria-hidden />
-          <p>
-            <span className="text-foreground font-medium">{t.somethingWentWrong}</span> {t.errors[state.code].title}.{' '}
-            {t.errors[state.code].description}
-          </p>
-        </div>
+          {answer && (
+            <AnswerView
+              answer={answer}
+              sourceCount={resources?.length ?? 0}
+              onCite={onCite}
+              onSearchTopic={onSearchTopic}
+              searchDisabled={running}
+              guideMode={guideMode}
+              guideStepIndex={guideStepIndex}
+              onGuideModeChange={setGuideMode}
+              onGuideStepIndexChange={setGuideStepIndex}
+            />
+          )}
+
+          {state.phase === 'error' && (
+            <div className="fade-up text-muted-foreground mt-8 flex items-start gap-3 text-sm">
+              <CircleAlert className="text-destructive mt-0.5 size-4 shrink-0" aria-hidden />
+              <p>
+                <span className="text-foreground font-medium">{t.somethingWentWrong}</span>{' '}
+                {t.errors[state.code].title}. {t.errors[state.code].description}
+              </p>
+            </div>
+          )}
+        </>
       )}
     </section>
   )
@@ -484,12 +535,20 @@ function AnswerView({
   onCite,
   onSearchTopic,
   searchDisabled,
+  guideMode,
+  guideStepIndex,
+  onGuideModeChange,
+  onGuideStepIndexChange,
 }: {
   answer: Answer
   sourceCount: number
   onCite: (index: number) => void
   onSearchTopic: (topic: string) => void
   searchDisabled: boolean
+  guideMode: GuideViewMode
+  guideStepIndex: number
+  onGuideModeChange: (mode: GuideViewMode) => void
+  onGuideStepIndexChange: (index: number) => void
 }) {
   const showGuide = answer.format === 'guide' && answer.steps.length > 0
 
@@ -504,6 +563,10 @@ function AnswerView({
           onCite={onCite}
           onSearchTopic={onSearchTopic}
           searchDisabled={searchDisabled}
+          mode={guideMode}
+          stepIndex={guideStepIndex}
+          onModeChange={onGuideModeChange}
+          onStepIndexChange={onGuideStepIndexChange}
         />
       ) : (
         <>
@@ -528,8 +591,6 @@ function AnswerView({
     </article>
   )
 }
-
-type GuideViewMode = 'one' | 'all'
 
 /** Clamps a guide step index into the valid range. */
 export function clampGuideStep(index: number, total: number): number {
@@ -572,6 +633,10 @@ export function GuideView({
   searchDisabled,
   defaultMode = 'one',
   defaultStepIndex = 0,
+  mode: modeProp,
+  stepIndex: stepIndexProp,
+  onModeChange,
+  onStepIndexChange,
 }: {
   overview: Answer['overview']
   steps: Answer['steps']
@@ -584,9 +649,18 @@ export function GuideView({
   defaultMode?: GuideViewMode
   /** For tests; production always starts at step 1. */
   defaultStepIndex?: number
+  /** Controlled mode from a parent that survives the source-viewer swap. */
+  mode?: GuideViewMode
+  stepIndex?: number
+  onModeChange?: (mode: GuideViewMode) => void
+  onStepIndexChange?: (index: number) => void
 }) {
-  const [mode, setMode] = useState<GuideViewMode>(defaultMode)
-  const [stepIndex, setStepIndex] = useState(() => clampGuideStep(defaultStepIndex, steps.length))
+  const [modeState, setModeState] = useState<GuideViewMode>(defaultMode)
+  const [stepState, setStepState] = useState(() => clampGuideStep(defaultStepIndex, steps.length))
+  const mode = modeProp ?? modeState
+  const setMode = onModeChange ?? setModeState
+  const stepIndex = stepIndexProp ?? stepState
+  const setStepIndex = onStepIndexChange ?? setStepState
   const total = steps.length
   const current = clampGuideStep(stepIndex, total)
   const showNextTopics = mode === 'all' || current === total - 1

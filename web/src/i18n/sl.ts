@@ -91,6 +91,16 @@ export const sl: Messages = {
     skipped_video: 'Video',
     not_fetched: 'Ni pridobljeno',
   },
+  backToGuide: '← Nazaj na vodič',
+  backToSummary: '← Nazaj na povzetek',
+  copyMarkdown: 'Kopiraj',
+  copied: 'Kopirano',
+  openOriginal: 'Odpri izvirnik ↗',
+  sourceFailedTitle: 'Te strani ni bilo mogoče prebrati',
+  sourceFailedFallback: 'Pridobivanje je spodletelo brez podrobne napake.',
+  sourceSkippedVideo: 'Video povezav ne pretvorimo v Markdown. Odpri izvirnik.',
+  sourceNotFetched: 'Ta povezava je bila izbrana, a v tem zagonu ni bila prebrana. Odpri izvirnik.',
+  sourceReading: 'Berem to stran…',
   tryThisLabel: 'Poskusi to',
   completedSteps: (n) =>
     plural('sl', n, {

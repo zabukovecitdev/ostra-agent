@@ -150,8 +150,8 @@ describe('parseAnswer', () => {
 describe('trackResources and fetch status', () => {
   it('marks videos as skipped and other links as not fetched', () => {
     expect(trackResources([link, videoLink])).toEqual([
-      { ...link, fetchStatus: 'not_fetched', error: '' },
-      { ...videoLink, fetchStatus: 'skipped_video', error: '' },
+      { ...link, fetchStatus: 'not_fetched', error: '', markdown: '' },
+      { ...videoLink, fetchStatus: 'skipped_video', error: '', markdown: '' },
     ])
   })
 
@@ -163,10 +163,22 @@ describe('trackResources and fetch status', () => {
 
     resources = applyReadStatus(
       resources,
-      { type: 'read', url: link.url, ok: true, done: 1, total: 2, index: 1 },
+      {
+        type: 'read',
+        url: link.url,
+        ok: true,
+        done: 1,
+        total: 2,
+        index: 1,
+        markdown: '# Hello\n\nBody',
+      },
       true,
     )
-    expect(resources[0]).toMatchObject({ fetchStatus: 'read', error: '' })
+    expect(resources[0]).toMatchObject({
+      fetchStatus: 'read',
+      error: '',
+      markdown: '# Hello\n\nBody',
+    })
     expect(resources[1]?.fetchStatus).toBe('reading')
 
     resources = applyReadStatus(
@@ -179,10 +191,11 @@ describe('trackResources and fetch status', () => {
         total: 2,
         index: 2,
         error: 'timeout',
+        markdown: '',
       },
       true,
     )
-    expect(resources[1]).toMatchObject({ fetchStatus: 'failed', error: 'timeout' })
+    expect(resources[1]).toMatchObject({ fetchStatus: 'failed', error: 'timeout', markdown: '' })
   })
 
   it('does not mark another source reading when done reaches total', () => {
@@ -233,10 +246,19 @@ describe('trackResources and fetch status', () => {
     let resources = trackResources([link])
     resources = applyReadStatus(
       resources,
-      { type: 'read', url: link.url, ok: false, done: 1, total: 1, index: 99, error: 'boom' },
+      {
+        type: 'read',
+        url: link.url,
+        ok: false,
+        done: 1,
+        total: 1,
+        index: 99,
+        error: 'boom',
+        markdown: 'should ignore',
+      },
       false,
     )
-    expect(resources[0]).toMatchObject({ fetchStatus: 'failed', error: 'boom' })
+    expect(resources[0]).toMatchObject({ fetchStatus: 'failed', error: 'boom', markdown: '' })
   })
 
   it('clears an in-flight reading badge back to not_fetched', () => {

@@ -94,6 +94,21 @@ export type Messages = {
     skipped_video: string
     not_fetched: string
   }
+  /** Center-pane control to leave the source viewer and return to the guide. */
+  backToGuide: string
+  /** Center-pane control to leave the source viewer and return to the summary. */
+  backToSummary: string
+  /** Copy crawled Markdown to the clipboard. */
+  copyMarkdown: string
+  /** Brief confirmation after a successful copy. */
+  copied: string
+  /** Open the original source URL. */
+  openOriginal: string
+  sourceFailedTitle: string
+  sourceFailedFallback: string
+  sourceSkippedVideo: string
+  sourceNotFetched: string
+  sourceReading: string
   tryThisLabel: string
   /** Compact line after a run finishes: how many progress steps are hidden. */
   completedSteps: (n: number) => string

@@ -38,6 +38,7 @@ function statusPillClass(status: FetchStatus): string {
 export function SourcesSidebar({
   resources,
   highlight,
+  selectedIndex = null,
   variant,
   open = true,
   onClose,
@@ -45,10 +46,11 @@ export function SourcesSidebar({
 }: {
   resources: TrackedResource[]
   highlight: SourceHighlight | null
+  /** Currently open source in the center pane (1-based). */
+  selectedIndex?: number | null
   variant: SourcesVariant
   open?: boolean
   onClose?: () => void
-  /** Optional row activation (used by later source-viewer wiring). */
   onSelect?: (index: number) => void
 }) {
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -113,14 +115,20 @@ export function SourcesSidebar({
       <ol className="divide-border min-h-0 flex-1 divide-y overflow-y-auto">
         {resources.map((resource, i) => {
           const index = i + 1
-          const active = highlight?.index === index
+          const flash = highlight?.index === index
+          const selected = selectedIndex === index
           const title = resource.title || resource.url
           const kind =
             resource.kind && resource.kind !== 'other' ? kindLabel(t.kinds, resource.kind) : null
           const body = (
             <>
               <span
-                className="bg-brand-soft text-brand-soft-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums"
+                className={cn(
+                  'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums',
+                  selected
+                    ? 'bg-brand text-brand-foreground'
+                    : 'bg-brand-soft text-brand-soft-foreground',
+                )}
                 aria-hidden
               >
                 {index}
@@ -154,13 +162,15 @@ export function SourcesSidebar({
               <div
                 className={cn(
                   'flex gap-2 px-3 py-2.5 transition-colors',
-                  active && 'bg-brand-highlight',
-                  onSelect && 'hover:bg-brand-highlight/60',
+                  selected && 'bg-brand-soft/70 border-brand border-l-[3px]',
+                  !selected && flash && 'bg-brand-highlight',
+                  onSelect && !selected && 'hover:bg-brand-highlight/60',
                 )}
               >
                 {onSelect ? (
                   <button
                     type="button"
+                    aria-current={selected ? 'true' : undefined}
                     className="focus-visible:ring-brand flex min-w-0 flex-1 gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
                     onClick={() => onSelect(index)}
                   >
