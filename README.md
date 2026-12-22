@@ -64,7 +64,7 @@ so reading them in this order works:
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
 | `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `NotesContent`, `PageNotes`, `Answer`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `extract_notes`, `write_answer`, `remember`, and helpers such as `dedupe()` and `to_resources()` |
+| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `extract_notes`, `write_answer`, `remember` |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph`, `research_run()`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |

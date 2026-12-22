@@ -1,4 +1,3 @@
-import contextvars
 import logging
 import operator
 from collections.abc import Callable
@@ -9,14 +8,14 @@ from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import ContextThreadPoolExecutor
 from langgraph.config import get_stream_writer
 from langgraph.store.base import BaseStore
 from langgraph.types import Send
 
+from ostra_agent import crawler, llm, search
 from ostra_agent.config import settings
-from ostra_agent.crawler import fetch_page
 from ostra_agent.errors import UserFacingError
-from ostra_agent.llm import BAD_ANSWER_ERRORS, ask
 from ostra_agent.memory import research_namespace
 from ostra_agent.models import (
     Answer,
@@ -37,26 +36,26 @@ from ostra_agent.prompts import (
     RELATED_TOPICS_PROMPT_NAME,
     WRITE_ANSWER_PROMPT_NAME,
 )
-from ostra_agent.search import SearchHit, search_web
+from ostra_agent.search import SearchHit
 
 log = logging.getLogger(__name__)
 
-# Related topics should be varied, so this step lets the model be more creative.
-# The other steps use temperature 0 for repeatable answers.
 RELATED_TOPICS_TEMPERATURE = 0.8
+MAX_SNIPPET_LENGTH = 200
+MAX_NOTE_ITEMS = 5
 GUIDE_MIN_STEPS = 3
 GUIDE_MAX_STEPS = 7
 
 
 class ResearchInput(TypedDict):
-    """What a run starts with: the topic and how many links to return."""
+    """The input of one run."""
 
     topic: str
     max_links: int
 
 
 class State(TypedDict):
-    """The values the graph steps share. Each step returns the keys it changes."""
+    """The values that the graph steps share. Each step returns the keys that it changes."""
 
     topic: str
     max_links: int
@@ -71,74 +70,77 @@ class State(TypedDict):
 
 
 class SearchTask(TypedDict):
-    """The input of one parallel search.
-
-    `send_to_search` builds one of these per query.
-    """
+    """The input of one parallel search."""
 
     query: str
 
 
 def expand_topics(state: State) -> dict[str, Any]:
-    """Asks the model for topics to learn together with the topic of the user.
+    """Asks the model for topics that are related to the topic of the user.
 
-    Related topics are optional. When the model's answer cannot be parsed, the step logs a
-    warning and the agent searches the topic alone. When Langfuse or the gateway fails, the run stops.
+    If the model gives a bad answer, the run continues without related topics.
 
     Args:
         state: The graph state. The step reads `topic`.
 
     Returns:
-        The update for `related_topics`: unique, non-blank topics that do not repeat the topic.
+        The update for `related_topics`.
+
+    Raises:
+        UserFacingError: If Langfuse or the gateway fails.
     """
     topic = state["topic"]
-    k = settings.num_related_topics
-    if k <= 0:
+    count = settings.num_related_topics
+    if count <= 0:
         return {"related_topics": []}
     try:
-        suggestions = ask(
+        answer = llm.ask(
             RelatedTopics,
             RELATED_TOPICS_PROMPT_NAME,
             temperature=RELATED_TOPICS_TEMPERATURE,
             topic=topic,
-            k=k,
-        ).topics
-    except BAD_ANSWER_ERRORS as error:
+            k=count,
+        )
+    except llm.BAD_ANSWER_ERRORS as error:
         log.warning("could not get related topics for %r: %s", topic, error)
+
         return {"related_topics": []}
-    related = [t.strip() for t in suggestions]
-    related = [t for t in dict.fromkeys(related) if t and t.lower() != topic.lower()]
-    return {"related_topics": related[:k]}
+    names = dict.fromkeys(_clean_texts(answer.topics))
+    related = [name for name in names if name.lower() != topic.lower()]
+
+    return {"related_topics": related[:count]}
 
 
 def plan(state: State) -> dict[str, Any]:
     """Asks the model which web searches to run.
 
-    The plan always includes the plain topic, in case the model's queries are wrong,
-    and each related topic.
+    The plan always contains the topic and each related topic.
 
     Args:
         state: The graph state. The step reads `topic` and `related_topics`.
 
     Returns:
-        The update for `queries`: unique queries, in order.
+        The update for `queries`. Each query occurs one time.
+
+    Raises:
+        UserFacingError: If Langfuse or the gateway fails.
     """
     topic = state["topic"]
-    related = state.get("related_topics", [])
-    k = settings.num_queries
-    queries = [q.strip() for q in ask(SearchPlan, PLAN_PROMPT_NAME, topic=topic, k=k).queries]
-    queries = [q for q in queries if q][:k]
-    return {"queries": list(dict.fromkeys([topic, *queries, *related]))}
+    count = settings.num_queries
+    answer = llm.ask(SearchPlan, PLAN_PROMPT_NAME, topic=topic, k=count)
+    written = _clean_texts(answer.queries)[:count]
+
+    return {"queries": list(dict.fromkeys([topic, *written, *state.get("related_topics", [])]))}
 
 
 def send_to_search(state: State) -> list[Send]:
-    """Starts one search step per query. LangGraph runs them in parallel.
+    """Starts one search step for each query. LangGraph runs them in parallel.
 
     Args:
         state: The graph state. The step reads `queries`.
 
     Returns:
-        One `Send` to the search step for each query.
+        One `Send` for each query.
     """
     return [Send("search", {"query": query}) for query in state["queries"]]
 
@@ -147,404 +149,161 @@ def run_search(state: SearchTask) -> dict[str, Any]:
     """Searches the web for one query.
 
     Args:
-        state: The input from `send_to_search`, with the key `query`.
+        state: The input from `send_to_search`.
 
     Returns:
-        The update for `hits` and `searched`. LangGraph adds them to the values of the other searches.
+        The update for `hits` and `searched`. LangGraph adds the results of all searches.
     """
     query = state["query"]
-    hits = search_web(query, settings.results_per_query)
-    return {"hits": hits, "searched": [query]}
+
+    return {"hits": search.search_web(query, settings.results_per_query), "searched": [query]}
 
 
 def rank(state: State) -> dict[str, Any]:
-    """Asks the model to pick the best search results.
+    """Asks the model to select the best search results.
 
     Args:
         state: The graph state. The step reads `topic`, `max_links` and `hits`.
 
     Returns:
-        The update for `resources`: the picked results, best first. Empty when there are no hits.
+        The update for `resources`, with the best result first.
+
+    Raises:
+        UserFacingError: If Langfuse or the gateway fails.
     """
-    hits = dedupe(state.get("hits", []))
+    hits = _remove_duplicates(state.get("hits", []))
     if not hits:
         return {"resources": []}
-
     max_links = state["max_links"]
-    candidates = format_candidates(hits)
-    selection = ask(Selection, RANK_PROMPT_NAME, topic=state["topic"], candidates=candidates, k=max_links)
-    return {"resources": to_resources(hits, selection, max_links)}
+    selection = llm.ask(
+        Selection,
+        RANK_PROMPT_NAME,
+        topic=state["topic"],
+        candidates=_format_candidates(hits),
+        k=max_links,
+    )
+
+    return {"resources": _to_resources(hits, selection)[:max_links]}
+
+
+def pages_to_fetch(resources: list[Resource]) -> list[tuple[int, Resource]]:
+    """Selects the best pages to read. Videos and pages above `RESEARCH_MAX_SOURCES` are not included.
+
+    Args:
+        resources: The ranked resources.
+
+    Returns:
+        Pairs of the ranked position, which starts at 1, and the resource. Empty if there is no crawler.
+    """
+    if not settings.ostra_crawler_mcp_url:
+        return []
+    pages = [
+        (position, resource) for position, resource in enumerate(resources, 1) if resource.kind != "video"
+    ]
+
+    return pages[: settings.max_sources]
 
 
 def fetch_sources(state: State) -> dict[str, Any]:
-    """Reads the top ranked pages as Markdown through ostra-crawler.
+    """Reads the best pages through ostra-crawler, and streams a `read` event for each page.
 
-    Skips videos and pages beyond `RESEARCH_MAX_SOURCES`. When `OSTRA_CRAWLER_MCP_URL` is unset,
-    returns no sources so the run keeps today's behaviour. A failed or slow page is recorded with
-    an error and does not stop the others. Progress is streamed as custom `read` events that
-    include `index`, the full crawled `markdown` (not capped here), and `error`.
+    A page that fails does not stop the other pages.
 
     Args:
         state: The graph state. The step reads `resources`.
 
     Returns:
-        The update for `fetched_sources`: one entry per attempted page, ordered by source index.
+        The update for `fetched_sources`, in ranked order.
     """
-    if not settings.ostra_crawler_mcp_url:
+    pages = pages_to_fetch(state.get("resources", []))
+    if not pages:
         return {"fetched_sources": []}
-
-    targets = pages_to_fetch(state.get("resources", []), settings.max_sources)
-    if not targets:
-        return {"fetched_sources": []}
-
-    writer = progress_writer()
-    total = len(targets)
-    fetched: list[FetchedSource] = []
-    done = 0
+    write_event = _progress_writer()
+    sources: list[FetchedSource] = []
     with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
-        futures = [pool.submit(read_ranked_page, index, resource) for index, resource in targets]
+        futures = [pool.submit(_read_page, index, resource) for index, resource in pages]
         for future in as_completed(futures):
             source = future.result()
-            done += 1
-            writer(
-                {
-                    "event": "read",
-                    "index": source.index,
-                    "url": source.url,
-                    "ok": not source.error,
-                    "done": done,
-                    "total": total,
-                    "markdown": source.markdown,
-                    "error": source.error,
-                }
-            )
-            fetched.append(source)
-    fetched.sort(key=lambda source: source.index)
-    return {"fetched_sources": fetched}
+            sources.append(source)
+            write_event(_read_event(source, done=len(sources), total=len(pages)))
+
+    return {"fetched_sources": sorted(sources, key=lambda source: source.index)}
 
 
 def extract_notes(state: State) -> dict[str, Any]:
-    """Turns each successfully fetched page into short notes with one model call per page.
+    """Asks the model for short notes from each page that has text.
 
-    Pages with a fetch error or empty Markdown are skipped. Calls run in parallel. A page
-    whose model call fails is dropped; the others are kept. When no notes are produced and
-    at least one call failed with a `UserFacingError` (gateway or Langfuse), that error is
-    raised so the user sees it. If several such errors occur, the one from the lowest source
-    index is raised. Lists are cut to five items.
+    A page that fails does not stop the other pages.
 
     Args:
         state: The graph state. The step reads `topic` and `fetched_sources`.
 
     Returns:
-        The update for `page_notes`: notes with their source index, ordered by that index.
+        The update for `page_notes`, in ranked order.
 
     Raises:
-        UserFacingError: When no notes are produced and at least one page failed with a
-            gateway or Langfuse error.
+        UserFacingError: If there are no notes and Langfuse or the gateway failed.
     """
-    sources = [
-        source for source in state.get("fetched_sources", []) if not source.error and source.markdown.strip()
-    ]
+    pages = [source for source in state.get("fetched_sources", []) if source.markdown.strip()]
+    sources = sorted(pages, key=lambda source: source.index)
     if not sources:
         return {"page_notes": []}
-
-    topic = state["topic"]
     notes: list[PageNotes] = []
-    shared_errors: list[tuple[int, UserFacingError]] = []
-    with ThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
-        # Each worker needs its own copy of the calling thread's contextvars so LangGraph's
-        # runnable config and the Langfuse callback stay attached to the model calls.
-        futures = {
-            pool.submit(contextvars.copy_context().run, notes_from_page, topic, source): source
-            for source in sources
-        }
-        for future in as_completed(futures):
-            try:
-                page_notes = future.result()
-            except UserFacingError as error:
-                source = futures[future]
-                log.warning("could not extract notes for %s: %s", source.url, error)
-                shared_errors.append((source.index, error))
-                continue
-            except Exception as error:
-                source = futures[future]
-                log.warning("could not extract notes for %s: %s", source.url, error)
-                continue
-            if page_notes is not None:
-                notes.append(page_notes)
-    if not notes and shared_errors:
-        raise min(shared_errors, key=lambda item: item[0])[1]
-    notes.sort(key=lambda item: item.index)
+    user_facing_errors: list[UserFacingError] = []
+    with ContextThreadPoolExecutor(max_workers=settings.max_parallel_fetches) as pool:
+        futures = [(source, pool.submit(_notes_from_page, state["topic"], source)) for source in sources]
+    for source, future in futures:
+        try:
+            notes.append(future.result())
+        except Exception as error:
+            log.warning("could not extract notes for %s: %s", source.url, error)
+            if isinstance(error, UserFacingError):
+                user_facing_errors.append(error)
+    if not notes and user_facing_errors:
+        raise user_facing_errors[0]
+
     return {"page_notes": notes}
 
 
 def write_answer(state: State) -> dict[str, Any]:
-    """Writes one final guide or summary from all page notes.
+    """Asks the model for one guide or summary from all page notes.
 
-    Skips when there are no notes (crawler off or every page failed). Drops source
-    indexes that are not in the notes. When the model gives no next topics, reuses
-    the related topics from earlier in the run. A bad model answer, a gateway or
-    Langfuse failure, an overview with no valid citations, or a guide with fewer
-    than three cited steps, leaves no answer and keeps the ranked links so
-    remember can still run.
+    If this step fails, the run continues and keeps the ranked links.
 
     Args:
         state: The graph state. The step reads `topic`, `page_notes` and `related_topics`.
 
     Returns:
-        The update for `answer`: a cleaned Answer, or None when skipped or unusable.
+        The update for `answer`. The value is None if there is no usable answer.
     """
     notes = state.get("page_notes", [])
     if not notes:
         return {"answer": None}
-
-    allowed = {item.index for item in notes}
     try:
-        draft = ask(
-            Answer,
-            WRITE_ANSWER_PROMPT_NAME,
-            topic=state["topic"],
-            notes=format_notes(notes),
-        )
-    except (*BAD_ANSWER_ERRORS, UserFacingError) as error:
+        draft = llm.ask(Answer, WRITE_ANSWER_PROMPT_NAME, topic=state["topic"], notes=_format_notes(notes))
+    except (*llm.BAD_ANSWER_ERRORS, UserFacingError) as error:
         log.warning("could not write answer for %r: %s", state["topic"], error)
+
         return {"answer": None}
+    note_indexes = {page_notes.index for page_notes in notes}
 
-    related = state.get("related_topics", [])
-    return {"answer": clean_answer(draft, allowed, related)}
-
-
-def format_notes(notes: list[PageNotes]) -> str:
-    """Writes page notes as numbered blocks for the write-answer prompt.
-
-    Args:
-        notes: Notes with their source indexes.
-
-    Returns:
-        One block per page, starting with the source index.
-    """
-    blocks = []
-    for item in notes:
-        lines = [
-            f"[{item.index}] summary: {item.summary}",
-            "key_points: " + (", ".join(item.key_points) or "(none)"),
-            "steps: " + (", ".join(item.steps) or "(none)"),
-            "pitfalls: " + (", ".join(item.pitfalls) or "(none)"),
-        ]
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
-
-
-def clean_answer(draft: Answer, allowed: set[int], related_topics: list[str]) -> Answer | None:
-    """Keeps only real source indexes and fills empty next topics from related topics.
-
-    Args:
-        draft: The model's answer.
-        allowed: Source indexes that exist in the page notes.
-        related_topics: Fallback topics when the model gives none.
-
-    Returns:
-        A cleaned answer, or None when the draft cannot be kept with real citations.
-        The overview must have non-empty text and cite at least one real note index
-        for both guides and summaries. A guide keeps three to seven steps that each
-        cite at least one real note index. Steps with no valid citation are dropped
-        before the seven-step cap. A short guide is not rewritten as a summary,
-        because the overview was written for steps that are no longer shown.
-    """
-    overview = Overview(
-        text=draft.overview.text.strip(),
-        sources=keep_source_indexes(draft.overview.sources, allowed),
-    )
-    if not overview.text or not overview.sources:
-        return None
-    steps: list[GuideStep] = []
-    if draft.format == "guide":
-        for step in draft.steps:
-            title = step.title.strip()
-            explanation = step.explanation.strip()
-            sources = keep_source_indexes(step.sources, allowed)
-            if not title or not explanation or not sources:
-                continue
-            steps.append(
-                GuideStep(
-                    title=title,
-                    explanation=explanation,
-                    try_this=step.try_this.strip(),
-                    sources=sources,
-                )
-            )
-            if len(steps) == GUIDE_MAX_STEPS:
-                break
-        if len(steps) < GUIDE_MIN_STEPS:
-            return None
-    next_topics = [topic.strip() for topic in draft.next_topics if topic and topic.strip()]
-    if not next_topics:
-        next_topics = [topic.strip() for topic in related_topics if topic and topic.strip()]
-    return Answer(
-        format=draft.format,
-        overview=overview,
-        steps=steps if draft.format == "guide" else [],
-        next_topics=next_topics,
-    )
-
-
-def keep_source_indexes(indexes: list[int], allowed: set[int]) -> list[int]:
-    """Keeps source indexes that exist in the notes, in order, without repeats.
-
-    Args:
-        indexes: Indexes the model cited.
-        allowed: Indexes that exist in the page notes.
-
-    Returns:
-        The valid indexes only. Empty when none of the cited indexes are real.
-    """
-    kept: list[int] = []
-    seen: set[int] = set()
-    for index in indexes:
-        if index in allowed and index not in seen:
-            seen.add(index)
-            kept.append(index)
-    return kept
-
-
-def notes_from_page(topic: str, source: FetchedSource) -> PageNotes | None:
-    """Asks the model for short notes from one fetched page.
-
-    Args:
-        topic: The learner's topic.
-        source: A successfully fetched page.
-
-    Returns:
-        Notes with the source index, or None when the model answer cannot be parsed.
-
-    Raises:
-        UserFacingError: When Langfuse or the gateway fails for this call. The extract step
-            drops the page when other pages succeed, and re-raises when no notes remain and
-            at least one such error occurred.
-    """
-    markdown = source.markdown[: settings.max_page_chars]
-    try:
-        content = ask(
-            NotesContent,
-            EXTRACT_NOTES_PROMPT_NAME,
-            topic=topic,
-            title=source.title,
-            url=source.url,
-            markdown=markdown,
-        )
-    except BAD_ANSWER_ERRORS as error:
-        log.warning("could not extract notes for %s: %s", source.url, error)
-        return None
-    return PageNotes(
-        index=source.index,
-        summary=content.summary.strip(),
-        key_points=short_list(content.key_points),
-        steps=short_list(content.steps),
-        pitfalls=short_list(content.pitfalls),
-    )
-
-
-def short_list(items: list[str]) -> list[str]:
-    """Keeps at most five non-blank list items, in order.
-
-    Args:
-        items: The raw list from the model.
-
-    Returns:
-        Up to five stripped, non-empty strings.
-    """
-    cleaned = [item.strip() for item in items if item and item.strip()]
-    return cleaned[:5]
-
-
-def progress_writer() -> Callable[[dict[str, Any]], None]:
-    """Returns the LangGraph stream writer, or a no-op outside a graph run.
-
-    Returns:
-        A callable that accepts one custom stream payload.
-    """
-    try:
-        return get_stream_writer()
-    except RuntimeError:
-        return lambda _payload: None
-
-
-def pages_to_fetch(resources: list[Resource], max_sources: int) -> list[tuple[int, Resource]]:
-    """Picks the top ranked pages to read, skipping videos.
-
-    Args:
-        resources: The ranked resources, best first.
-        max_sources: How many pages to read at most.
-
-    Returns:
-        Pairs of (1-based ranked index, resource), in ranked order, up to `max_sources`.
-    """
-    targets: list[tuple[int, Resource]] = []
-    for position, resource in enumerate(resources, start=1):
-        if resource.kind == "video":
-            continue
-        targets.append((position, resource))
-        if len(targets) >= max_sources:
-            break
-    return targets
-
-
-def read_ranked_page(index: int, resource: Resource) -> FetchedSource:
-    """Fetches one ranked page, retrying once when the crawler is not done yet.
-
-    Args:
-        index: The 1-based position of the resource in the ranked list.
-        resource: The ranked resource to read.
-
-    Returns:
-        The fetched source. On failure, `error` is set and `markdown` is empty.
-    """
-    try:
-        page = fetch_page(resource.url)
-        if not page.done:
-            page = fetch_page(resource.url)
-    except Exception as error:
-        log.warning("could not fetch %s: %s", resource.url, error)
-        return FetchedSource(
-            index=index,
-            url=resource.url,
-            title=resource.title,
-            error=str(error) or type(error).__name__,
-        )
-
-    if not page.done:
-        return FetchedSource(
-            index=index,
-            url=resource.url,
-            title=resource.title,
-            error="Page was not ready in time",
-        )
-    if page.status == "failed" or page.error:
-        return FetchedSource(
-            index=index,
-            url=resource.url,
-            title=resource.title,
-            error=page.error or "Fetch failed",
-        )
-    return FetchedSource(index=index, url=resource.url, title=resource.title, markdown=page.markdown)
+    return {"answer": _clean_answer(draft, note_indexes, state.get("related_topics", []))}
 
 
 def remember(state: State, config: RunnableConfig, *, store: BaseStore) -> dict[str, Any]:
-    """Saves the finished run in the store, under the user it belongs to.
+    """Saves the completed run in the long-term memory of the user.
 
     Args:
         state: The graph state. The step reads `topic`, `related_topics` and `resources`.
-        config: The run config, with `user_id` and `thread_id` under `configurable`.
-        store: The long-term memory, injected by LangGraph.
+        config: The run configuration, with `user_id` and `thread_id`.
+        store: The long-term memory. LangGraph supplies it.
 
     Returns:
-        No state update.
+        An empty update.
     """
-    configurable = config.get("configurable") or {}
+    configurable = config.get("configurable", {})
     user_id = str(configurable.get("user_id") or settings.user_id)
-    thread_id = configurable.get("thread_id")
-    if not isinstance(thread_id, str) or not thread_id:
-        thread_id = str(uuid4())
+    thread_id = str(configurable.get("thread_id") or uuid4())
     memory = {
         "topic": state["topic"],
         "related_topics": state.get("related_topics", []),
@@ -552,77 +311,267 @@ def remember(state: State, config: RunnableConfig, *, store: BaseStore) -> dict[
         "created_at": datetime.now(UTC).isoformat(),
     }
     store.put(research_namespace(user_id), thread_id, memory)
+
     return {}
 
 
-def dedupe(hits: list[SearchHit]) -> list[SearchHit]:
-    """Removes results that point to the same page.
-
-    Args:
-        hits: The search results, in order.
-
-    Returns:
-        The results with the first result for each page only.
-    """
-    seen = set()
-    unique = []
-    for hit in hits:
-        key = normalize_url(hit.url)
-        if key not in seen:
-            seen.add(key)
-            unique.append(hit)
-    return unique
-
-
-def format_candidates(hits: list[SearchHit]) -> str:
-    """Writes the search results as numbered lines for the ranking prompt.
+def _remove_duplicates(hits: list[SearchHit]) -> list[SearchHit]:
+    """Keeps the first search result for each page.
 
     Args:
         hits: The search results.
 
     Returns:
-        One line per result: index, title, URL and the first 200 characters of the snippet.
+        The search results without duplicate pages.
     """
-    lines = []
-    for index, hit in enumerate(hits):
-        lines.append(f"{index}. {hit.title} | {hit.url} | {hit.snippet[:200]}")
-    return "\n".join(lines)
+    unique: dict[str, SearchHit] = {}
+    for hit in hits:
+        unique.setdefault(_page_key(hit.url), hit)
+
+    return list(unique.values())
 
 
-def to_resources(hits: list[SearchHit], selection: Selection, max_links: int) -> list[Resource]:
-    """Turns the model's picks into resources.
-
-    The model refers to results by their index, so it cannot invent URLs.
-    The function skips indexes that are out of range or already used.
-
-    Args:
-        hits: The search results the model saw.
-        selection: The model's picks.
-        max_links: The maximum number of resources to return.
-
-    Returns:
-        The picked resources, in the model's order.
-    """
-    resources = []
-    used = set()
-    for pick in selection.picks:
-        if pick.index in used or not 0 <= pick.index < len(hits):
-            continue
-        used.add(pick.index)
-        hit = hits[pick.index]
-        resources.append(Resource(url=hit.url, title=hit.title, kind=pick.kind, reason=pick.reason))
-    return resources[:max_links]
-
-
-def normalize_url(url: str) -> str:
-    """Makes a key that finds duplicate pages.
+def _page_key(url: str) -> str:
+    """Makes a key that is the same for all URLs of one page.
 
     Args:
         url: The URL of a search result.
 
     Returns:
-        The URL without scheme, "www.", fragment and trailing slash, with a lowercase host.
+        The URL without the scheme, "www.", the fragment and the last slash.
     """
     parts = urlsplit(url.strip())
     host = parts.netloc.lower().removeprefix("www.")
+
     return urlunsplit(("", host, parts.path.rstrip("/"), parts.query, ""))
+
+
+def _format_candidates(hits: list[SearchHit]) -> str:
+    """Writes the search results as numbered lines for the prompt.
+
+    Args:
+        hits: The search results.
+
+    Returns:
+        One line for each result.
+    """
+    return "\n".join(
+        f"{index}. {hit.title} | {hit.url} | {hit.snippet[:MAX_SNIPPET_LENGTH]}"
+        for index, hit in enumerate(hits)
+    )
+
+
+def _to_resources(hits: list[SearchHit], selection: Selection) -> list[Resource]:
+    """Changes the selection of the model into resources.
+
+    The model selects by index. Thus it cannot invent a URL.
+
+    Args:
+        hits: The search results that the model received.
+        selection: The selection of the model.
+
+    Returns:
+        The selected resources. Incorrect and duplicate indexes are not included.
+    """
+    resources: dict[int, Resource] = {}
+    for pick in selection.picks:
+        if pick.index in resources or not 0 <= pick.index < len(hits):
+            continue
+        hit = hits[pick.index]
+        resources[pick.index] = Resource(url=hit.url, title=hit.title, kind=pick.kind, reason=pick.reason)
+
+    return list(resources.values())
+
+
+def _progress_writer() -> Callable[[dict[str, Any]], None]:
+    """Gets the function that streams progress events.
+
+    Returns:
+        The LangGraph stream writer. Outside a graph run, a function that does nothing.
+    """
+    try:
+        return get_stream_writer()
+    except RuntimeError:
+        return lambda _event: None
+
+
+def _read_event(source: FetchedSource, done: int, total: int) -> dict[str, Any]:
+    """Makes the progress event for one page.
+
+    Args:
+        source: The page.
+        done: The number of completed pages.
+        total: The number of all pages.
+
+    Returns:
+        The event, with the full Markdown of the page.
+    """
+    return {
+        "event": "read",
+        "index": source.index,
+        "url": source.url,
+        "ok": not source.error,
+        "done": done,
+        "total": total,
+        "markdown": source.markdown,
+        "error": source.error,
+    }
+
+
+def _read_page(index: int, resource: Resource) -> FetchedSource:
+    """Reads one page. If the crawler is not ready, tries one more time.
+
+    Args:
+        index: The ranked position of the page.
+        resource: The page to read.
+
+    Returns:
+        The page. If it fails, `error` has the cause and `markdown` is empty.
+    """
+    source = FetchedSource(index=index, url=resource.url, title=resource.title)
+    try:
+        page = crawler.fetch_page(resource.url)
+        if not page.done:
+            page = crawler.fetch_page(resource.url)
+    except Exception as error:
+        log.warning("could not fetch %s: %s", resource.url, error)
+        source.error = str(error) or type(error).__name__
+
+        return source
+    if not page.done:
+        source.error = "Page was not ready in time"
+    elif page.status == "failed" or page.error:
+        source.error = page.error or "Fetch failed"
+    else:
+        source.markdown = page.markdown
+
+    return source
+
+
+def _notes_from_page(topic: str, source: FetchedSource) -> PageNotes:
+    """Asks the model for short notes from one page.
+
+    Args:
+        topic: The topic of the user.
+        source: The page.
+
+    Returns:
+        The notes, with the ranked position of the page.
+
+    Raises:
+        UserFacingError: If Langfuse or the gateway fails.
+        ValueError: If the answer of the model is not correct.
+    """
+    content = llm.ask(
+        NotesContent,
+        EXTRACT_NOTES_PROMPT_NAME,
+        topic=topic,
+        title=source.title,
+        url=source.url,
+        markdown=source.markdown[: settings.max_page_chars],
+    )
+
+    return PageNotes(
+        index=source.index,
+        summary=content.summary.strip(),
+        key_points=_clean_texts(content.key_points)[:MAX_NOTE_ITEMS],
+        steps=_clean_texts(content.steps)[:MAX_NOTE_ITEMS],
+        pitfalls=_clean_texts(content.pitfalls)[:MAX_NOTE_ITEMS],
+    )
+
+
+def _format_notes(notes: list[PageNotes]) -> str:
+    """Writes the page notes as numbered blocks for the prompt.
+
+    Args:
+        notes: The notes from all pages.
+
+    Returns:
+        One block for each page. Each block starts with the source index.
+    """
+    return "\n\n".join(
+        f"[{page_notes.index}] summary: {page_notes.summary}\n"
+        f"key_points: {', '.join(page_notes.key_points) or '(none)'}\n"
+        f"steps: {', '.join(page_notes.steps) or '(none)'}\n"
+        f"pitfalls: {', '.join(page_notes.pitfalls) or '(none)'}"
+        for page_notes in notes
+    )
+
+
+def _clean_answer(draft: Answer, note_indexes: set[int], related_topics: list[str]) -> Answer | None:
+    """Removes incorrect sources from the answer, and adds the missing next topics.
+
+    Args:
+        draft: The answer of the model.
+        note_indexes: The source indexes that exist.
+        related_topics: The next topics to use if the model gives none.
+
+    Returns:
+        The clean answer. None if the overview has no text or no correct source, or if a guide
+        has too few steps.
+    """
+    overview = Overview(
+        text=draft.overview.text.strip(),
+        sources=_keep_known_sources(draft.overview.sources, note_indexes),
+    )
+    if not overview.text or not overview.sources:
+        return None
+    steps = _clean_steps(draft.steps, note_indexes) if draft.format == "guide" else []
+    if draft.format == "guide" and len(steps) < GUIDE_MIN_STEPS:
+        return None
+
+    return Answer(
+        format=draft.format,
+        overview=overview,
+        steps=steps,
+        next_topics=_clean_texts(draft.next_topics) or _clean_texts(related_topics),
+    )
+
+
+def _clean_steps(steps: list[GuideStep], note_indexes: set[int]) -> list[GuideStep]:
+    """Keeps the guide steps that have a title, an explanation and a correct source.
+
+    Args:
+        steps: The steps from the model.
+        note_indexes: The source indexes that exist.
+
+    Returns:
+        A maximum of `GUIDE_MAX_STEPS` clean steps.
+    """
+    cleaned = [
+        GuideStep(
+            title=step.title.strip(),
+            explanation=step.explanation.strip(),
+            try_this=step.try_this.strip(),
+            sources=_keep_known_sources(step.sources, note_indexes),
+        )
+        for step in steps
+    ]
+    complete = [step for step in cleaned if step.title and step.explanation and step.sources]
+
+    return complete[:GUIDE_MAX_STEPS]
+
+
+def _keep_known_sources(sources: list[int], note_indexes: set[int]) -> list[int]:
+    """Removes duplicate source indexes and indexes that do not exist.
+
+    Args:
+        sources: The source indexes from the model.
+        note_indexes: The source indexes that exist.
+
+    Returns:
+        The correct indexes in the same order.
+    """
+    return [index for index in dict.fromkeys(sources) if index in note_indexes]
+
+
+def _clean_texts(texts: list[str]) -> list[str]:
+    """Removes blank texts and the spaces around each text.
+
+    Args:
+        texts: The texts from the model.
+
+    Returns:
+        The clean texts in the same order.
+    """
+    return [text.strip() for text in texts if text.strip()]

@@ -46,6 +46,7 @@ def parse_sse(body: str) -> list[tuple[str, dict[str, Any]]]:
     for block in body.strip().split("\n\n"):
         lines = dict(line.split(": ", 1) for line in block.splitlines())
         events.append((lines["event"], json.loads(lines["data"])))
+
     return events
 
 
@@ -67,10 +68,11 @@ def install_fake_research(monkeypatch: pytest.MonkeyPatch) -> None:
                 steps=[],
                 next_topics=[],
             )
+
         return Selection(picks=[Pick(index=i, kind="article", reason="good") for i in range(4)])
 
-    monkeypatch.setattr(nodes, "ask", fake_ask)
-    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    monkeypatch.setattr(search, "search_web", fake_search_web)
     monkeypatch.setattr(tracing, "flush", lambda: None)
 
 
@@ -86,6 +88,7 @@ def mcp_crawler(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
             )
         if "bad-json" in url:
             return "not-json"
+
         return json.dumps(
             {"url": url, "status": "completed", "done": True, "markdown": "# Example", "error": ""}
         )
@@ -156,7 +159,7 @@ def test_stream_maps_gateway_auth_failures(monkeypatch: pytest.MonkeyPatch, stat
         response = httpx2.Response(status, request=request)
         raise openai.AuthenticationError("invalid api key sk-secret-token", response=response, body=None)
 
-    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(search, "search_web", fake_search_web)
     monkeypatch.setattr(llm, "call_gateway", rejected)
 
     with client.stream("GET", "/research/stream", params={"topic": "auth"}) as response:
@@ -177,7 +180,7 @@ def test_stream_maps_unknown_gateway_model(monkeypatch: pytest.MonkeyPatch) -> N
         response = httpx2.Response(404, request=request)
         raise openai.NotFoundError("no such model", response=response, body=None)
 
-    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(search, "search_web", fake_search_web)
     monkeypatch.setattr(llm, "call_gateway", missing_model)
 
     with client.stream("GET", "/research/stream", params={"topic": "model"}) as response:
@@ -191,7 +194,7 @@ def test_stream_hides_unexpected_error_details(monkeypatch: pytest.MonkeyPatch) 
     def broken_model(schema: type, prompt_name: str, **variables: object) -> object:
         raise RuntimeError("secret internal boom leaked-path")
 
-    monkeypatch.setattr(nodes, "ask", broken_model)
+    monkeypatch.setattr(llm, "ask", broken_model)
 
     with client.stream("GET", "/research/stream", params={"topic": "boom"}) as response:
         body = response.read().decode()

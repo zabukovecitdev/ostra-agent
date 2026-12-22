@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from ostra_agent import graph, nodes
+from ostra_agent import crawler, graph, llm, search
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
 from ostra_agent.memory import research_namespace
@@ -46,15 +46,18 @@ def fake_agent(monkeypatch, queries, results, picks, related=()):
         calls["ranked_hits"] = [
             line for line in variables["candidates"].splitlines() if " | https://" in line
         ]
+
         return Selection(picks=picks)
 
     def fake_search_web(query, max_results):
         calls["searched"].append(query)
+
         return results.get(query, [])[:max_results]
 
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", None)
-    monkeypatch.setattr(nodes, "ask", fake_ask)
-    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    monkeypatch.setattr(search, "search_web", fake_search_web)
+
     return calls
 
 
@@ -139,14 +142,15 @@ def test_limits_related_topics_and_can_turn_them_off(monkeypatch):
 def test_searches_the_topic_alone_when_related_topics_fail(monkeypatch):
     calls = fake_agent(monkeypatch, ["x tutorial"], {}, [])
 
-    working_ask = nodes.ask  # type: ignore[attr-defined]  # the fake from fake_agent()
+    working_ask = llm.ask
 
     def ask_with_broken_related_topics(schema, prompt_name, **variables):
         if schema is RelatedTopics:
             raise ValueError("Invalid json output")
+
         return working_ask(schema, prompt_name, **variables)
 
-    monkeypatch.setattr(nodes, "ask", ask_with_broken_related_topics)
+    monkeypatch.setattr(llm, "ask", ask_with_broken_related_topics)
     graph.research("x", max_links=10)
 
     assert sorted(calls["searched"]) == ["x", "x tutorial"]
@@ -158,7 +162,7 @@ def test_stops_when_the_gateway_fails_while_finding_related_topics(monkeypatch):
     def gateway_paused(schema, prompt_name, **variables):
         raise RuntimeError("AI gateway unavailable, try again in a few seconds")
 
-    monkeypatch.setattr(nodes, "ask", gateway_paused)
+    monkeypatch.setattr(llm, "ask", gateway_paused)
 
     with pytest.raises(RuntimeError, match="AI gateway unavailable"):
         graph.research("x", max_links=10)
@@ -200,23 +204,24 @@ def test_fetches_pages_then_extracts_notes_with_crawler_configured(monkeypatch):
         Pick(index=1, kind="tutorial", reason="Hands on"),
     ]
     fake_agent(monkeypatch, [], results, picks)
-    # fake_agent clears the crawler URL; turn fetching back on for this path.
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
-    working_ask = nodes.ask  # type: ignore[attr-defined]
+    working_ask = llm.ask
 
     def ask_and_record(schema, prompt_name, **variables):
         if schema is NotesContent:
             note_urls.append(str(variables["url"]))
+
             return NotesContent(
                 summary=f"notes for {variables['title']}",
                 key_points=["point"],
                 steps=[],
                 pitfalls=[],
             )
+
         return working_ask(schema, prompt_name, **variables)
 
-    monkeypatch.setattr(nodes, "ask", ask_and_record)
-    monkeypatch.setattr(nodes, "fetch_page", fake_fetch_page)
+    monkeypatch.setattr(llm, "ask", ask_and_record)
+    monkeypatch.setattr(crawler, "fetch_page", fake_fetch_page)
 
     result = graph.research_graph.invoke(
         {"topic": "rust", "max_links": 2},
