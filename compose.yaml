@@ -1,74 +1,26 @@
-# CLI:  docker compose run --rm agent "rust async programming"
-# API:  docker compose up -d api
-# Web:  docker compose up -d web   (http://localhost:8080, starts the API and SearXNG too)
-# First: echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
-#       curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
-
-# Hardening shared by every service: read-only root filesystem, non-root user,
-# no way to gain privileges.
-x-hardening: &hardening
-  read_only: true
-  user: "10001:10001"
-  cap_drop: [ALL]
-  security_opt:
-    - no-new-privileges:true
-  tmpfs:
-    - /tmp:rw,noexec,nosuid,nodev,size=64m
-  pids_limit: 128
-  mem_limit: 512m
-
-x-agent-env: &agent-env
-  GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:?set GATEWAY_BASE_URL in .env}
-  GATEWAY_API_KEY: ${GATEWAY_API_KEY:?set GATEWAY_API_KEY in .env}
-  GATEWAY_MODEL: ${GATEWAY_MODEL:-ollama:qwen3.5:9b}
-  GATEWAY_TIMEOUT: ${GATEWAY_TIMEOUT:-120}
-  # Empty values are ignored, so the app defaults apply. LL_* are the old names.
-  RESEARCH_NUM_QUERIES: ${RESEARCH_NUM_QUERIES:-}
-  RESEARCH_NUM_RELATED_TOPICS: ${RESEARCH_NUM_RELATED_TOPICS:-}
-  RESEARCH_RESULTS_PER_QUERY: ${RESEARCH_RESULTS_PER_QUERY:-}
-  RESEARCH_MAX_LINKS: ${RESEARCH_MAX_LINKS:-}
-  RESEARCH_MAX_SOURCES: ${RESEARCH_MAX_SOURCES:-}
-  RESEARCH_MAX_PARALLEL_FETCHES: ${RESEARCH_MAX_PARALLEL_FETCHES:-}
-  RESEARCH_MAX_PAGE_CHARS: ${RESEARCH_MAX_PAGE_CHARS:-}
-  LL_NUM_QUERIES: ${LL_NUM_QUERIES:-}
-  LL_NUM_RELATED_TOPICS: ${LL_NUM_RELATED_TOPICS:-}
-  LL_RESULTS_PER_QUERY: ${LL_RESULTS_PER_QUERY:-}
-  LL_MAX_LINKS: ${LL_MAX_LINKS:-}
-  # SearXNG first; DuckDuckGo (ddgs) only when SearXNG errors or finds nothing.
-  SEARCH_PROVIDERS: ${SEARCH_PROVIDERS:-searxng,duckduckgo}
-  SEARXNG_URL: http://searxng:8080
-  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:?set LANGFUSE_BASE_URL in .env}
-  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?set LANGFUSE_PUBLIC_KEY in .env}
-  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?set LANGFUSE_SECRET_KEY in .env}
-  DATABASE_URL: postgresql://ostra:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, e.g. openssl rand -hex 24}@postgres:5432/ostra
-  ENVIRONMENT: ${ENVIRONMENT:-local}
-  USER_ID: ${USER_ID:-local}
-
-x-agent-depends: &agent-depends
-  searxng:
-    condition: service_started
-  postgres:
-    condition: service_healthy
-
 services:
   agent:
-    <<: *hardening
     build: .
     image: ostra-agent:latest
     profiles: [cli]
-    environment:
-      <<: *agent-env
-    depends_on: *agent-depends
+    env_file: .env
+    environment: &agent-environment
+      SEARXNG_URL: http://searxng:8080
+      DATABASE_URL: postgresql://ostra:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/ostra
+    depends_on: &agent-dependencies
+      searxng:
+        condition: service_started
+      postgres:
+        condition: service_healthy
 
   api:
-    <<: *hardening
     build: .
     image: ostra-agent:latest
     entrypoint: ["ostra-agent-api"]
     command: ["--host", "0.0.0.0", "--port", "8000"]
-    environment:
-      <<: *agent-env
-    depends_on: *agent-depends
+    env_file: .env
+    environment: *agent-environment
+    depends_on: *agent-dependencies
     ports:
       - "${API_PORT:-8000}:8000"
     restart: unless-stopped
@@ -78,24 +30,27 @@ services:
       timeout: 5s
       retries: 3
 
-  # Self-hosted metasearch. Internal only: no published port, only the agent reaches it.
+  web:
+    build: ./web
+    image: ostra-agent-web:latest
+    depends_on: [api]
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   searxng:
-    <<: *hardening
     image: docker.io/searxng/searxng:${SEARXNG_VERSION:-latest}
-    user: "977:977"  # the image's searxng user
     environment:
-      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env, e.g. openssl rand -hex 32}
-      # The image listens on "::", which fails on hosts without IPv6.
-      GRANIAN_HOST: 0.0.0.0
-      # Wikipedia, Wikidata and OpenStreetMap engines stay off until this is set (a URL or mailto:).
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env}
       SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:-}
+      GRANIAN_HOST: 0.0.0.0
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=64m
-      # The image declares both as volumes; tmpfs keeps them off disk and writable for UID 977.
-      - /etc/searxng:rw,noexec,nosuid,nodev,size=1m,uid=977,gid=977
-      - /var/cache/searxng:rw,noexec,nosuid,nodev,size=64m,uid=977,gid=977
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "/usr/local/searxng/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
@@ -104,19 +59,13 @@ services:
       retries: 3
 
   postgres:
-    <<: *hardening
     image: docker.io/library/postgres:${POSTGRES_VERSION:-17-alpine}
-    user: "70:70"
     environment:
       POSTGRES_USER: ostra
       POSTGRES_DB: ostra
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, e.g. openssl rand -hex 24}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=64m
-      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=1m,uid=70,gid=70
-    shm_size: 128m
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "ostra", "-d", "ostra"]
@@ -124,21 +73,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-
-  web:
-    <<: *hardening
-    build: ./web
-    image: ostra-agent-web:latest
-    depends_on: [api]
-    ports:
-      - "${WEB_PORT:-8080}:8080"
-    restart: unless-stopped
-    mem_limit: 128m
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
 
 volumes:
   pgdata:

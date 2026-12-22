@@ -97,6 +97,20 @@ for r in research("vector databases"):
     print(r.kind, r.url, r.reason)
 ```
 
+### Run from an IDE
+
+PyCharm reads the shared run configurations in `.run/`, and VS Code reads `.vscode/launch.json`. Both have
+the same four entries. Do the setup above first, and run `npm install` in `web/` once.
+
+| Entry | What it starts |
+| --- | --- |
+| `App` | The API and the web app together, on http://localhost:5173 |
+| `API` | The HTTP API on http://localhost:8000 |
+| `Web` | The web app only |
+| `CLI` | The command line agent. It asks for a topic first |
+
+VS Code needs the Python extension. PyCharm needs its JavaScript plugin for `Web` and `App`.
+
 ## HTTP API (streaming)
 
 `ostra-agent-api` serves the agent over HTTP. Progress is streamed as
@@ -183,7 +197,6 @@ falls back to English. To add a language, copy `en.ts`, translate it and add it 
 
 With Docker, `docker compose up -d web` serves the built app on http://localhost:8080
 (`WEB_PORT` to change) and proxies `/research` to the `api` service, so no CORS setup is needed.
-It runs nginx with the same hardening as the other services.
 
 ## Search
 
@@ -365,32 +378,18 @@ echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env # once
 docker compose build
 docker compose up -d api                      # streaming API on http://localhost:8000 (API_PORT to change)
 docker compose run --rm agent "rust async programming"
-GATEWAY_MODEL=ollama:llama3.1:8b docker compose run --rm agent "kubernetes operators" -n 5 --json
+docker compose run --rm agent "kubernetes operators" -n 5 --json --model ollama:llama3.1:8b
 ```
 
-Or without compose, with the same hardening flags:
+The `agent` and `api` containers get every setting from `.env`. Compose replaces two of them, `SEARXNG_URL`
+and `DATABASE_URL`, so the containers reach the `searxng` and `postgres` services.
+
+Or without compose:
 
 ```bash
 docker build -t ostra-agent .
-docker run --rm \
-  --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
-  --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
-  -e GATEWAY_BASE_URL=https://ai-gateway.example.com/openai/v1 -e GATEWAY_API_KEY \
-  -e LANGFUSE_BASE_URL=https://langfuse.example.com -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
-  ostra-agent "rust async programming"
+docker run --rm --env-file .env ostra-agent "rust async programming"
 ```
-
-Security:
-
-- **Non-root**: the image runs as UID/GID 10001 with no login shell. The app files are owned by root, so the agent can't change them.
-- **No privilege escalation**: every setuid/setgid bit is removed from the image. Compose also drops all Linux capabilities and sets `no-new-privileges`.
-- The `api`, `agent`, `web`, `searxng` and `postgres` services share the same hardening settings in `compose.yaml`.
-  Postgres runs as its image's `postgres` user (UID 70), keeps its data in the `pgdata` volume, and has no published port.
-  SearXNG runs as its image's own non-root user (UID 977) with `/etc/searxng` and its cache on tmpfs,
-  and `settings.yml` mounted read-only.
-- **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
-  This is a runtime setting, so use `compose.yaml` or the flags above (in Kubernetes: `readOnlyRootFilesystem: true`,
-  `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).
 
 ### Reading pages with ostra-crawler
 
@@ -421,6 +420,8 @@ The graph is `build_research_agent()` in `graph.py`. The steps are functions in 
   `SearchProvider` in `config.py`. `search_web` tries the names in `SEARCH_PROVIDERS`, in order.
 
 ## Development
+
+[`CLAUDE.md`](CLAUDE.md) has the rules for code, docstrings and pull requests.
 
 ```bash
 uv run pre-commit install   # once: runs the checks below before every commit
