@@ -423,7 +423,9 @@ describe('App static markup', () => {
     expect(html).toContain('flex min-h-0 w-full flex-1')
     expect(html).toContain('flex min-h-0 min-w-0 flex-1 flex-col')
     expect(html).toContain('mx-auto w-full max-w-[45rem]')
-    expect(html).toContain('hidden h-full shrink-0 lg:flex')
+    // A fixed dock width: a content-sized dock grows with long source titles and squeezes main.
+    expect(html).toContain('hidden h-full w-[26.5rem] shrink-0 lg:flex')
+    expect(html).not.toContain('w-[min(100%,26.5rem)] shrink-0')
     expect(html).not.toContain('mx-auto flex min-h-0 w-full max-w-[45rem] flex-1 flex-col')
   })
 })

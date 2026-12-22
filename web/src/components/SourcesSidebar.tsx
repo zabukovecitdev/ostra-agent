@@ -89,8 +89,8 @@ export function SourcesSidebar({
     <aside
       id={variant === 'drawer' ? 'sources-drawer' : 'sources-sidebar'}
       className={cn(
-        'border-border bg-card flex h-full w-full flex-col',
-        variant === 'dock' && 'w-[min(100%,26.5rem)] shrink-0 border-l',
+        'border-border bg-card flex h-full w-full min-w-0 flex-col',
+        variant === 'dock' && 'border-l',
         variant === 'drawer' && 'shadow-xl',
       )}
       aria-label={t.sourcesPanelLabel}
@@ -161,8 +161,8 @@ export function SourcesSidebar({
             <li key={resource.url} id={sourceElementId(variant, index)} className="scroll-mt-4">
               <div
                 className={cn(
-                  'flex gap-2 px-3 py-2.5 transition-colors',
-                  selected && 'bg-brand-soft/70 border-brand border-l-[3px]',
+                  'flex gap-2 border-l-[3px] border-transparent py-2.5 pr-3 pl-[calc(0.75rem-3px)] transition-colors',
+                  selected && 'bg-brand-soft/70 border-brand',
                   !selected && flash && 'bg-brand-highlight',
                   onSelect && !selected && 'hover:bg-brand-highlight/60',
                 )}

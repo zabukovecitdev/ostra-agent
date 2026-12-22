@@ -5,7 +5,7 @@ from http import HTTPStatus
 
 import httpx
 from ddgs import DDGS
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl, TypeAdapter, ValidationError
 
 from ostra_agent.config import settings
 
@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 DUCKDUCKGO_RETRIES = 2
 DUCKDUCKGO_RETRY_DELAY_SECONDS = 2.0
 _duckduckgo_lock = threading.Lock()
+_http_url = TypeAdapter(HttpUrl)
 
 
 class SearchHit(BaseModel):
@@ -66,7 +67,7 @@ def search_searxng(query: str, max_results: int) -> list[SearchHit]:
         max_results: The maximum number of results to return.
 
     Returns:
-        The results that have a URL.
+        The results that have an absolute http or https URL.
 
     Raises:
         RuntimeError: When SearXNG refuses JSON output.
@@ -84,10 +85,11 @@ def search_searxng(query: str, max_results: int) -> list[SearchHit]:
 
     hits = []
     for result in response.json().get("results", []):
-        if result.get("url"):
+        url = absolute_url(result.get("url") or "")
+        if url:
             hits.append(
                 SearchHit(
-                    url=result["url"],
+                    url=url,
                     title=result.get("title") or "",
                     snippet=result.get("content") or "",
                     query=query,
@@ -108,7 +110,7 @@ def search_duckduckgo(query: str, max_results: int) -> list[SearchHit]:
         max_results: The maximum number of results to return.
 
     Returns:
-        The results that have a URL.
+        The results that have an absolute http or https URL.
 
     Raises:
         Exception: The error of the last attempt, when every attempt fails.
@@ -127,13 +129,33 @@ def search_duckduckgo(query: str, max_results: int) -> list[SearchHit]:
 
     hits = []
     for row in rows:
-        if row.get("href"):
+        url = absolute_url(row.get("href") or "")
+        if url:
             hits.append(
-                SearchHit(
-                    url=row["href"], title=row.get("title", ""), snippet=row.get("body", ""), query=query
-                )
+                SearchHit(url=url, title=row.get("title", ""), snippet=row.get("body", ""), query=query)
             )
     return hits[:max_results]
+
+
+def absolute_url(url: str) -> str | None:
+    """Checks that a search result links to a page the crawler can fetch.
+
+    Some engines return their own redirect paths, such as "/go/v1/...", instead of the page
+    URL. Without the engine's host such a path leads nowhere, so the result is dropped.
+
+    Args:
+        url: The URL of a search result.
+
+    Returns:
+        The URL as given, without surrounding spaces, when it is an absolute http or https URL
+        with a host. None otherwise.
+    """
+    url = url.strip()
+    try:
+        _http_url.validate_python(url)
+    except ValidationError:
+        return None
+    return url
 
 
 PROVIDERS = {
