@@ -3,7 +3,7 @@ from http import HTTPStatus
 
 import httpx
 from langfuse.api.core import ApiError
-from langfuse.model import TextPromptClient
+from langfuse.model import ChatPromptClient
 
 from ostra_agent.config import settings
 from ostra_agent.errors import UserFacingError, langfuse_connection_failure
@@ -19,8 +19,8 @@ FETCH_TIMEOUT_SECONDS = 5
 FETCH_RETRIES = 1
 
 
-def load_prompt(name: str) -> TextPromptClient:
-    """Fetches a prompt from Langfuse, in the version labelled `production`.
+def load_prompt(name: str) -> ChatPromptClient:
+    """Fetches a chat prompt from Langfuse, in the version labelled `production`.
 
     The prompts live only in Langfuse. There is no copy in the code to fall back to, so
     when Langfuse cannot be reached the run stops. A fetch waits at most `FETCH_TIMEOUT_SECONDS`
@@ -31,14 +31,20 @@ def load_prompt(name: str) -> TextPromptClient:
         name: The prompt's name in Langfuse, for example `PLAN_PROMPT_NAME`.
 
     Returns:
-        The prompt. `prompt.compile(topic=...)` fills in its `{{topic}}`-style variables.
+        The chat prompt. `prompt.compile(topic=...)` fills in its `{{topic}}`-style variables
+        and returns a list of `system` and `user` messages.
 
     Raises:
-        UserFacingError: When Langfuse cannot be reached or has no such prompt.
+        UserFacingError: When Langfuse cannot be reached, has no such prompt, or the prompt
+            is not `type="chat"`.
     """
     try:
-        return start_langfuse().get_prompt(
-            name, label=PROMPT_LABEL, fetch_timeout_seconds=FETCH_TIMEOUT_SECONDS, max_retries=FETCH_RETRIES
+        prompt = start_langfuse().get_prompt(
+            name,
+            label=PROMPT_LABEL,
+            type="chat",
+            fetch_timeout_seconds=FETCH_TIMEOUT_SECONDS,
+            max_retries=FETCH_RETRIES,
         )
     except (httpx.HTTPError, ssl.SSLError) as error:
         raise langfuse_connection_failure(
@@ -48,6 +54,13 @@ def load_prompt(name: str) -> TextPromptClient:
         ) from error
     except ApiError as error:
         raise langfuse_api_failure(error, name) from error
+    if not isinstance(prompt, ChatPromptClient):
+        raise UserFacingError(
+            f"Langfuse prompt {name!r} labelled {PROMPT_LABEL!r} is not type='chat'. "
+            "Delete the existing text prompt in the Langfuse UI, then run scripts/upload_prompts.py.",
+            "langfuse_prompt_type",
+        )
+    return prompt
 
 
 def langfuse_api_failure(error: ApiError, name: str) -> UserFacingError:

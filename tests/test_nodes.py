@@ -51,13 +51,23 @@ def resource(url, title="t", kind="article"):
     return Resource(url=url, title=title, kind=kind, reason="good")
 
 
+def prompt_user_text(model) -> str:
+    """Returns the compiled user message text from a FakeModel chat call."""
+    assert isinstance(model.prompt, list)
+    assert model.prompt[0]["role"] == "system"
+    assert model.prompt[1]["role"] == "user"
+    content = model.prompt[1]["content"]
+    assert isinstance(content, str)
+    return content
+
+
 def test_expand_topics_asks_for_related_topics(fake_model, monkeypatch):
     monkeypatch.setattr(settings, "num_related_topics", 2)
     model = fake_model(RelatedTopics(topics=["Kubernetes", "cgroups"]))
 
     assert expand_topics({"topic": "Docker"}) == {"related_topics": ["Kubernetes", "cgroups"]}
     assert model.schema is RelatedTopics
-    assert model.prompt == "related-topics\ntopic: Docker\nk: 2"
+    assert prompt_user_text(model) == "related-topics\ntopic: Docker\nk: 2"
 
 
 def test_plan_asks_for_a_search_plan(fake_model):
@@ -65,7 +75,7 @@ def test_plan_asks_for_a_search_plan(fake_model):
 
     assert plan({"topic": "rust"})["queries"] == ["rust", "a", "b"]
     assert model.schema is SearchPlan
-    assert model.prompt.startswith("plan-queries\ntopic: rust\n")
+    assert prompt_user_text(model).startswith("plan-queries\ntopic: rust\n")
 
 
 def test_rank_puts_candidates_in_the_prompt(fake_model):
@@ -75,9 +85,10 @@ def test_rank_puts_candidates_in_the_prompt(fake_model):
     rank({"topic": "x", "max_links": 5, "hits": hits})
 
     assert model.schema is Selection
-    assert model.prompt.startswith("rank-results\ntopic: x\n")
-    assert "0. X docs | https://x.dev | about x" in model.prompt
-    assert model.prompt.endswith("k: 5")
+    user = prompt_user_text(model)
+    assert user.startswith("rank-results\ntopic: x\n")
+    assert "0. X docs | https://x.dev | about x" in user
+    assert user.endswith("k: 5")
 
 
 def test_format_candidates_truncates_snippets():
@@ -231,10 +242,11 @@ def test_extract_notes_skips_failed_and_empty_pages(fake_model):
     assert result[0].steps == ["do"]
     assert result[0].pitfalls == ["careful"]
     assert model.schema is NotesContent
-    assert model.prompt.startswith("extract-notes\ntopic: rust\n")
-    assert "title: OK" in model.prompt
-    assert "url: https://a.com/ok" in model.prompt
-    assert "# good page" in model.prompt
+    user = prompt_user_text(model)
+    assert user.startswith("extract-notes\ntopic: rust\n")
+    assert "title: OK" in user
+    assert "url: https://a.com/ok" in user
+    assert "# good page" in user
 
 
 def test_extract_notes_truncates_markdown_before_the_call(fake_model, monkeypatch):
@@ -248,8 +260,9 @@ def test_extract_notes_truncates_markdown_before_the_call(fake_model, monkeypatc
         }
     )
 
-    assert "markdown: abcdefghij" in model.prompt
-    assert "abcdefghijklmnop" not in model.prompt
+    user = prompt_user_text(model)
+    assert "markdown: abcdefghij" in user
+    assert "abcdefghijklmnop" not in user
 
 
 def test_extract_notes_drops_only_the_failed_page(monkeypatch):
@@ -570,9 +583,10 @@ def test_write_answer_guide_for_learn_query(fake_model):
     assert result.steps[2].sources == [3]
     assert result.next_topics == ["Tokio runtime", "Pin in Rust"]
     assert model.schema is Answer
-    assert model.prompt.startswith("write-answer\ntopic: learn rust async\n")
-    assert "[1] summary: futures" in model.prompt
-    assert "[3] summary: tokio" in model.prompt
+    user = prompt_user_text(model)
+    assert user.startswith("write-answer\ntopic: learn rust async\n")
+    assert "[1] summary: futures" in user
+    assert "[3] summary: tokio" in user
 
 
 def test_write_answer_summary_for_what_is_query(fake_model):
