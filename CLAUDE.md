@@ -20,6 +20,7 @@ Use these rules for all code, configuration and reviews.
 - Put functions that work together near each other.
 - Put public functions at the top of the file and private functions at the bottom.
 - Start the name of a private Python function with `_`. Do not export a private TypeScript function.
+- Put an empty line before each `return`, unless it is the first statement in its block.
 
 ## Docstrings and comments
 
