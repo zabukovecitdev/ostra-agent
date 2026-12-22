@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from mcp.server.fastmcp import FastMCP
 from pydantic import HttpUrl, SecretStr
 
-from ostra_agent import crawler, graph, llm, nodes, search, tracing
+from ostra_agent import crawler, graph, llm, search, tracing
 from ostra_agent.api import app
 from ostra_agent.cli import main
 from ostra_agent.config import settings
@@ -36,6 +36,7 @@ from ostra_agent.models import (
     SearchPlan,
     Selection,
 )
+from ostra_agent.nodes.remembering import remember
 from ostra_agent.search import SearchHit
 
 client = TestClient(app)
@@ -338,7 +339,7 @@ def test_remember_falls_back_when_run_config_has_no_user(monkeypatch: pytest.Mon
     monkeypatch.setattr(settings, "user_id", "fallback-user")
     store = graph.research_graph.store
     assert store is not None
-    nodes.remember(
+    remember(
         {
             "topic": "fallback topic",
             "max_links": 1,

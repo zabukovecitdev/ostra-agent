@@ -15,7 +15,8 @@ from fastapi.responses import StreamingResponse
 from ostra_agent.config import settings
 from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
 from ostra_agent.graph import new_run_config, research_graph
-from ostra_agent.nodes import ResearchInput, pages_to_fetch
+from ostra_agent.nodes.reading import pages_to_fetch
+from ostra_agent.nodes.state import ResearchInput
 
 log = logging.getLogger(__name__)
 

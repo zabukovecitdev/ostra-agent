@@ -19,21 +19,17 @@ from ostra_agent.models import (
     SearchPlan,
     Selection,
 )
-from ostra_agent.nodes import (
-    _clean_texts,
-    _format_candidates,
+from ostra_agent.nodes.answering import write_answer
+from ostra_agent.nodes.planning import expand_topics, plan
+from ostra_agent.nodes.reading import (
     _notes_from_page,
-    _page_key,
     _read_page,
-    _remove_duplicates,
-    expand_topics,
     extract_notes,
     fetch_sources,
     pages_to_fetch,
-    plan,
-    rank,
-    write_answer,
 )
+from ostra_agent.nodes.searching import _format_candidates, _page_key, _remove_duplicates, rank
+from ostra_agent.nodes.texts import clean_texts
 from ostra_agent.search import SearchHit
 
 _NOTE_WORKER_TOKEN: contextvars.ContextVar[object | None] = contextvars.ContextVar(
@@ -151,7 +147,7 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
         return Page(url=url, done=True, status="completed", markdown=full_markdown)
 
     monkeypatch.setattr("ostra_agent.crawler.fetch_page", fake_fetch_page)
-    monkeypatch.setattr("ostra_agent.nodes._progress_writer", lambda: streamed.append)
+    monkeypatch.setattr("ostra_agent.nodes.reading._progress_writer", lambda: streamed.append)
 
     resources = [
         resource("https://a.com/ok", "OK"),
@@ -451,7 +447,7 @@ def test_extract_notes_trims_lists_longer_than_five(fake_model):
 
 
 def test_short_list_removes_blank_items():
-    assert _clean_texts([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
+    assert clean_texts([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
 
 
 def test_extract_notes_sorts_successful_notes_by_source_index(monkeypatch):

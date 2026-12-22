@@ -64,7 +64,13 @@ so reading them in this order works:
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
 | `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `NotesContent`, `PageNotes`, `Answer`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
-| `nodes.py` | The steps and their `State`: `expand_topics`, `plan`, `run_search`, `rank`, `fetch_sources`, `extract_notes`, `write_answer`, `remember` |
+| `nodes/state.py` | The values that the steps share: `ResearchInput`, `State`, `SearchTask` |
+| `nodes/planning.py` | `expand_topics` and `plan` |
+| `nodes/searching.py` | `send_to_search`, `run_search` and `rank` |
+| `nodes/reading.py` | `fetch_sources` and `extract_notes` |
+| `nodes/answering.py` | `write_answer` |
+| `nodes/remembering.py` | `remember` |
+| `nodes/texts.py` | `clean_texts()`, which the steps share |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph`, `research_run()`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
 | `cli.py` | The `ostra-agent` command |
@@ -439,7 +445,7 @@ Each call opens its own connection, so the agent still starts when the crawler i
 
 ## Extending
 
-The graph is `build_research_agent()` in `graph.py`. The steps are functions in `nodes.py`.
+The graph is `build_research_agent()` in `graph.py`. The steps are functions in the `nodes/` package.
 
 - **A node.** Write a function that reads `State` and returns the keys it changes. Register it in
   `build_research_agent()` with `add_node`, then connect it with `add_edge` or `add_conditional_edges`,

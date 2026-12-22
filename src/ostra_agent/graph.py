@@ -9,20 +9,12 @@ from langgraph.store.base import BaseStore
 from ostra_agent.config import settings
 from ostra_agent.memory import open_memory
 from ostra_agent.models import Answer, Resource
-from ostra_agent.nodes import (
-    ResearchInput,
-    SearchTask,
-    State,
-    expand_topics,
-    extract_notes,
-    fetch_sources,
-    plan,
-    rank,
-    remember,
-    run_search,
-    send_to_search,
-    write_answer,
-)
+from ostra_agent.nodes.answering import write_answer
+from ostra_agent.nodes.planning import expand_topics, plan
+from ostra_agent.nodes.reading import extract_notes, fetch_sources
+from ostra_agent.nodes.remembering import remember
+from ostra_agent.nodes.searching import rank, run_search, send_to_search
+from ostra_agent.nodes.state import ResearchInput, SearchTask, State
 from ostra_agent.tracing import run_config
 
 
@@ -37,6 +29,7 @@ def research(topic: str, max_links: int = settings.max_links) -> list[Resource]:
         The best resources for the topic, best first.
     """
     resources, _answer = research_run(topic, max_links)
+
     return resources
 
 
@@ -54,6 +47,7 @@ def research_run(topic: str, max_links: int = settings.max_links) -> tuple[list[
     result = research_graph.invoke(start, config=new_run_config())
     resources: list[Resource] = result["resources"]
     answer: Answer | None = result.get("answer")
+
     return resources, answer
 
 
@@ -68,13 +62,14 @@ def new_run_config() -> RunnableConfig:
         is also the Langfuse session id.
     """
     run_id = str(uuid4())
+
     return {**run_config(run_id), "configurable": {"thread_id": run_id, "user_id": settings.user_id}}
 
 
 def build_research_agent(
     checkpointer: BaseCheckpointSaver[str], store: BaseStore
 ) -> CompiledStateGraph[State, None, ResearchInput]:
-    """Connects the steps from nodes.py into the research graph.
+    """Connects the steps from the nodes package into the research graph.
 
     The steps run in this order: expand_topics, plan, search (one per query, in parallel), rank,
     fetch_sources, extract_notes, write_answer, remember. The rank step waits until every search
@@ -106,6 +101,7 @@ def build_research_agent(
     builder.add_edge("extract_notes", "write_answer")
     builder.add_edge("write_answer", "remember")
     builder.add_edge("remember", END)
+
     return builder.compile(checkpointer=checkpointer, store=store)
 
 
