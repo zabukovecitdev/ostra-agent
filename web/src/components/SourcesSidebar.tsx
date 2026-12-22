@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { kindLabel, t } from '@/i18n'
 import type { SourceHighlight } from '@/lib/highlight'
 import type { FetchStatus, TrackedResource } from '@/lib/research'
+import { hostname } from '@/lib/url'
 import { cn } from '@/lib/utils'
 
 export type SourcesVariant = 'dock' | 'drawer'
@@ -10,14 +11,6 @@ export type SourcesVariant = 'dock' | 'drawer'
 /** DOM id for a source row, scoped by layout variant to avoid duplicates. */
 export function sourceElementId(variant: SourcesVariant, index: number): string {
   return `source-${variant}-${index}`
-}
-
-function hostname(url: string) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return url
-  }
 }
 
 function statusPillClass(status: FetchStatus): string {
@@ -67,6 +60,7 @@ export function SourcesSidebar({
     const active = document.activeElement
     restoreFocusRef.current = active instanceof HTMLElement ? active : null
     closeRef.current?.focus()
+
     return () => {
       const restore = restoreFocusRef.current
       restoreFocusRef.current = null
@@ -80,6 +74,7 @@ export function SourcesSidebar({
       if (event.key === 'Escape') onCloseRef.current?.()
     }
     window.addEventListener('keydown', onKeyDown)
+
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [variant, open])
 
@@ -157,6 +152,7 @@ export function SourcesSidebar({
               </span>
             </>
           )
+
           return (
             <li key={resource.url} id={sourceElementId(variant, index)} className="scroll-mt-4">
               <div
