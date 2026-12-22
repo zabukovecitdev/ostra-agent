@@ -1,9 +1,16 @@
 import ssl
 
 import httpx
+import httpx2
+import openai
 import pytest
 
-from ostra_agent.errors import gateway_failure, langfuse_connection_failure
+from ostra_agent.errors import (
+    UserFacingError,
+    gateway_failure,
+    langfuse_connection_failure,
+    to_user_facing_error,
+)
 
 
 class HttpError(Exception):
@@ -34,3 +41,25 @@ def test_langfuse_connection_failure_has_a_code():
     failure = langfuse_connection_failure(error, url="https://lf.test", action="load prompt")
 
     assert failure.code == "langfuse_unreachable"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (UserFacingError("no key", "gateway_auth"), "gateway_auth"),
+        (
+            openai.APIConnectionError(request=httpx2.Request("POST", "http://gateway.test")),
+            "gateway_unreachable",
+        ),
+        (httpx.ConnectError("refused"), "langfuse_unreachable"),
+    ],
+)
+def test_to_user_facing_error_changes_known_errors(error, code):
+    failure = to_user_facing_error(error)
+
+    assert failure is not None
+    assert failure.code == code
+
+
+def test_to_user_facing_error_ignores_unknown_errors():
+    assert to_user_facing_error(KeyError("x")) is None

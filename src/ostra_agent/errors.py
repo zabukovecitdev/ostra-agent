@@ -1,52 +1,58 @@
-"""Failures the CLI, the API and the prompt upload show as one line."""
-
 import ssl
 from collections.abc import Iterator
 from http import HTTPStatus
 
-# Longer error details are cut to this many characters, so the message stays on one line.
+import httpx
+import openai
+
+from ostra_agent.config import settings
+
 MAX_DETAIL_LENGTH = 120
 
 
 class UserFacingError(RuntimeError):
-    """A problem to print as one line, with a non-zero exit code and no traceback.
+    """A problem to show to the user as one line, without a traceback.
 
-    The `code` names the kind of problem, for example `gateway_auth`. The web page uses it to
-    show the message in the reader's language. The text stays English for the CLI and the logs.
-    The codes are listed in the README, under the API's `error` event.
+    The README lists the codes. The web page uses the code to show the message in the language
+    of the user.
     """
 
     def __init__(self, message: str, code: str = "error") -> None:
         """Keeps the message and the code.
 
         Args:
-            message: The one-line English message.
-            code: The kind of problem, for example `langfuse_auth`.
+            message: The message in English, in one line.
+            code: The type of the problem, for example `langfuse_auth`.
         """
         super().__init__(message)
         self.code = code
 
 
-def is_certificate_error(error: BaseException) -> bool:
-    """Tells whether an error, or its cause, is a TLS certificate check failing.
+def to_user_facing_error(error: Exception) -> UserFacingError | None:
+    """Changes a known error into an error that the user can read.
 
     Args:
-        error: The error that was raised.
+        error: The error that stopped the run.
 
     Returns:
-        True when a certificate could not be verified.
+        The error to show. None if the error is unknown.
     """
-    for current in _chain(error):
-        if isinstance(current, ssl.SSLError):
-            return True
-        text = str(current)
-        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate verify failed" in text:
-            return True
-    return False
+    if isinstance(error, UserFacingError):
+        return error
+    if isinstance(error, openai.APIError):
+        url = str(settings.gateway_base_url).rstrip("/")
+
+        return gateway_failure(error, url=url, model=settings.gateway_model)
+    if isinstance(error, httpx.HTTPError | ssl.SSLError):
+        url = str(settings.langfuse_base_url).rstrip("/")
+
+        return langfuse_connection_failure(error, url=url, action="finish the run")
+
+    return None
 
 
 def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacingError:
-    """Builds the one-line message for a failed model call.
+    """Makes the error for a failed model call.
 
     Args:
         error: The error from the gateway client.
@@ -57,7 +63,7 @@ def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacing
         The error to show to the user.
     """
     code = "gateway_unreachable"
-    if is_certificate_error(error):
+    if _is_certificate_error(error):
         message = (
             f"Could not reach the AI gateway at {url}: the TLS certificate could not be verified. "
             "Check GATEWAY_BASE_URL."
@@ -77,21 +83,22 @@ def gateway_failure(error: BaseException, *, url: str, model: str) -> UserFacing
         reason = _short_reason(error)
         detail = f" ({reason})" if reason else ""
         message = f"Could not reach the AI gateway at {url}{detail}. Check GATEWAY_BASE_URL."
+
     return UserFacingError(message, code)
 
 
 def langfuse_connection_failure(error: BaseException, *, url: str, action: str) -> UserFacingError:
-    """Builds the one-line message for a Langfuse connection problem.
+    """Makes the error for a failed Langfuse connection.
 
     Args:
         error: The error from the Langfuse client.
         url: The Langfuse URL from the settings.
-        action: What the program was doing, for example `load prompt 'plan-queries'`.
+        action: The task that failed, for example `load prompt 'plan-queries'`.
 
     Returns:
         The error to show to the user.
     """
-    if is_certificate_error(error):
+    if _is_certificate_error(error):
         message = (
             f"Could not reach Langfuse at {url} to {action}: the TLS certificate could not be verified. "
             "Check LANGFUSE_BASE_URL."
@@ -100,17 +107,37 @@ def langfuse_connection_failure(error: BaseException, *, url: str, action: str) 
         reason = _short_reason(error)
         detail = f" ({reason})" if reason else ""
         message = f"Could not reach Langfuse at {url} to {action}{detail}. Check LANGFUSE_BASE_URL."
+
     return UserFacingError(message, "langfuse_unreachable")
 
 
+def _is_certificate_error(error: BaseException) -> bool:
+    """Tells if the cause of an error is an incorrect TLS certificate.
+
+    Args:
+        error: The error that was raised.
+
+    Returns:
+        True if the certificate check failed.
+    """
+    for current in _chain(error):
+        if isinstance(current, ssl.SSLError):
+            return True
+        text = str(current)
+        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate verify failed" in text:
+            return True
+
+    return False
+
+
 def _chain(error: BaseException) -> Iterator[BaseException]:
-    """Yields an error and the causes that led to it.
+    """Gives an error and each of its causes.
 
     Args:
         error: The error that was raised.
 
     Yields:
-        The error, then each `__cause__`, without looping.
+        The error, then each `__cause__`. Each error occurs one time.
     """
     current: BaseException | None = error
     seen: set[int] = set()
@@ -121,44 +148,46 @@ def _chain(error: BaseException) -> Iterator[BaseException]:
 
 
 def _status(error: BaseException) -> int | None:
-    """Returns the HTTP status on the error, when it has one.
+    """Finds the HTTP status of an error.
 
     Args:
         error: The error that was raised.
 
     Returns:
-        The status code, or None.
+        The status code. None if there is no status.
     """
     for current in _chain(error):
         status = getattr(current, "status_code", None)
         if isinstance(status, int):
             return status
+
     return None
 
 
 def _is_timeout(error: BaseException) -> bool:
-    """Tells whether an error is a timed-out request.
+    """Tells if the cause of an error is a timeout.
 
     Args:
         error: The error that was raised.
 
     Returns:
-        True when the request timed out.
+        True if the request timed out.
     """
     for current in _chain(error):
         if type(current).__name__ in {"APITimeoutError", "TimeoutException", "ConnectTimeout", "ReadTimeout"}:
             return True
+
     return False
 
 
 def _short_reason(error: BaseException) -> str:
-    """Returns the root cause as one short line, without a traceback.
+    """Writes the root cause of an error as one short line.
 
     Args:
         error: The error that was raised.
 
     Returns:
-        The first line of the root cause, cut off when it is very long. Empty when there is none.
+        The first line of the root cause, with a maximum of `MAX_DETAIL_LENGTH` characters.
     """
     root = error
     for current in _chain(error):
@@ -166,4 +195,5 @@ def _short_reason(error: BaseException) -> str:
     text = str(root).strip().splitlines()[0] if str(root).strip() else ""
     if len(text) > MAX_DETAIL_LENGTH:
         return text[: MAX_DETAIL_LENGTH - 3] + "..."
+
     return text

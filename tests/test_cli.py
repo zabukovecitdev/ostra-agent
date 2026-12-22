@@ -6,7 +6,7 @@ import sys
 import httpx2
 import openai
 
-from ostra_agent.cli import main, print_answer
+from ostra_agent.cli import _print_answer, main
 from ostra_agent.errors import UserFacingError
 
 
@@ -74,7 +74,7 @@ def test_connection_error_from_the_gateway_prints_one_line(monkeypatch, capsys):
 def test_print_answer_shows_guide_steps(capsys):
     from ostra_agent.models import Answer, GuideStep, Overview
 
-    print_answer(
+    _print_answer(
         Answer(
             format="guide",
             overview=Overview(text="Start here.", sources=[1]),
@@ -100,7 +100,7 @@ def test_print_answer_shows_guide_steps(capsys):
 def test_print_answer_shows_summary_without_steps(capsys):
     from ostra_agent.models import Answer, Overview
 
-    print_answer(
+    _print_answer(
         Answer(
             format="summary",
             overview=Overview(
@@ -137,6 +137,7 @@ def test_main_prints_answer_then_links(monkeypatch, capsys):
                 reason="Official",
             )
         ]
+
         return resources, answer
 
     monkeypatch.setattr(graph, "research_run", fake_run)

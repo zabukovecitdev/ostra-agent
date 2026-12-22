@@ -19,14 +19,14 @@ from ostra_agent.tracing import run_config
 
 
 def research(topic: str, max_links: int = settings.max_links) -> list[Resource]:
-    """Runs the whole research agent for one topic.
+    """Runs the agent for one topic and returns only the links.
 
     Args:
-        topic: What the user wants to learn about.
+        topic: The topic of the user.
         max_links: The maximum number of links to return.
 
     Returns:
-        The best resources for the topic, best first.
+        The links, with the best link first.
     """
     resources, _answer = research_run(topic, max_links)
 
@@ -34,14 +34,14 @@ def research(topic: str, max_links: int = settings.max_links) -> list[Resource]:
 
 
 def research_run(topic: str, max_links: int = settings.max_links) -> tuple[list[Resource], Answer | None]:
-    """Runs the research agent and returns the ranked links and the written answer.
+    """Runs the agent for one topic.
 
     Args:
-        topic: What the user wants to learn about.
+        topic: The topic of the user.
         max_links: The maximum number of links to return.
 
     Returns:
-        The ranked resources and the guide or summary when notes were available.
+        The links, and the guide or summary. The second value is None if there is no answer.
     """
     start: ResearchInput = {"topic": topic, "max_links": max_links}
     result = research_graph.invoke(start, config=new_run_config())
@@ -52,14 +52,12 @@ def research_run(topic: str, max_links: int = settings.max_links) -> tuple[list[
 
 
 def new_run_config() -> RunnableConfig:
-    """Builds the LangGraph config for one new run.
+    """Makes the configuration for one new run.
 
-    Each run gets a new thread id. A run on an old thread would add its hits to the hits
-    of the earlier run.
+    Each run has a new thread id. Thus it does not get the search results of an earlier run.
 
     Returns:
-        The Langfuse tracing settings, a new thread id and the user id. The thread id
-        is also the Langfuse session id.
+        The configuration, with tracing, the thread id and the user id.
     """
     run_id = str(uuid4())
 
@@ -71,14 +69,9 @@ def build_research_agent(
 ) -> CompiledStateGraph[State, None, ResearchInput]:
     """Connects the steps from the nodes package into the research graph.
 
-    The steps run in this order: expand_topics, plan, search (one per query, in parallel), rank,
-    fetch_sources, extract_notes, write_answer, remember. The rank step waits until every search
-    finishes. fetch_sources is a no-op when ostra-crawler is not configured. extract_notes skips
-    pages that failed to fetch. write_answer skips when there are no notes.
-
     Args:
-        checkpointer: Keeps the state of each run, by thread id.
-        store: Keeps each user's past runs, read and written by the steps.
+        checkpointer: Keeps the state of each run.
+        store: Keeps the completed runs of each user.
 
     Returns:
         The compiled graph.

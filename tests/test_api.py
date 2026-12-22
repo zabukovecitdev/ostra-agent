@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ostra_agent import crawler, llm, search
-from ostra_agent.api import app, custom_events
+from ostra_agent.api import _custom_events, app
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
 from ostra_agent.errors import UserFacingError
@@ -36,22 +36,21 @@ def parse_sse(body):
 
 
 def test_custom_events_forwards_successful_read_with_markdown():
-    events = parse_sse(
-        "".join(
-            custom_events(
-                {
-                    "event": "read",
-                    "index": 2,
-                    "url": "https://example.com/ok",
-                    "ok": True,
-                    "done": 1,
-                    "total": 3,
-                    "markdown": "# Full crawled page",
-                    "error": "",
-                }
-            )
+    events = [
+        (event.event, event.data)
+        for event in _custom_events(
+            {
+                "event": "read",
+                "index": 2,
+                "url": "https://example.com/ok",
+                "ok": True,
+                "done": 1,
+                "total": 3,
+                "markdown": "# Full crawled page",
+                "error": "",
+            }
         )
-    )
+    ]
 
     assert events == [
         (
@@ -70,22 +69,21 @@ def test_custom_events_forwards_successful_read_with_markdown():
 
 
 def test_custom_events_forwards_failed_read_with_error():
-    events = parse_sse(
-        "".join(
-            custom_events(
-                {
-                    "event": "read",
-                    "index": 1,
-                    "url": "https://example.com/bad",
-                    "ok": False,
-                    "done": 2,
-                    "total": 2,
-                    "markdown": "",
-                    "error": "timeout",
-                }
-            )
+    events = [
+        (event.event, event.data)
+        for event in _custom_events(
+            {
+                "event": "read",
+                "index": 1,
+                "url": "https://example.com/bad",
+                "ok": False,
+                "done": 2,
+                "total": 2,
+                "markdown": "",
+                "error": "timeout",
+            }
         )
-    )
+    ]
 
     assert events == [
         (
