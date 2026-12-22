@@ -54,7 +54,9 @@ so reading them in this order works:
 | File | What it holds |
 | --- | --- |
 | `errors.py` | `UserFacingError` and the one-line messages for a gateway or Langfuse connection failure |
-| `config.py` | Validated settings (`pydantic-settings`), read from environment variables and `.env` |
+| `config/base.py` | The values that all environments share, for example how many links to return |
+| `config/local.py`, `config/prod.py` | Only the values that are different in that environment |
+| `config/__init__.py` | `Settings` (`pydantic-settings`): reads and checks the values from the files above, `.env` and environment variables |
 | `memory.py` | `open_memory()`: the checkpointer and store, in Postgres when `DATABASE_URL` is set, else in memory |
 | `tracing.py` | Langfuse: `start_langfuse()` makes the client, `run_config()` traces a graph run, `flush()` |
 | `prompts.py` | The names of the prompts in Langfuse, and `load_prompt()` which fetches one |
@@ -225,8 +227,20 @@ Wikidata and OpenStreetMap engines stay off without one.
 
 ## Configuration
 
-Settings come from environment variables, then from `.env` in the working directory. They are checked on start:
-a missing or invalid value stops the program with one line per problem.
+Each setting comes from the first of these places that has a value:
+
+1. Environment variables.
+2. `.env` in the working directory. Use it for secrets and private addresses.
+3. `config/local.py` or `config/prod.py`, selected with `ENVIRONMENT` (`local` or `prod`).
+4. `config/base.py`, then the default in `Settings`.
+
+To change a value for one environment, put it in that file. Commit the file, and do not put secrets in it:
+
+```python
+CONFIG: dict[str, object] = {"max_links": 5, "num_queries": 2}
+```
+
+The settings are checked on start: a missing or invalid value stops the program with one line per problem.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -256,7 +270,9 @@ a missing or invalid value stops the program with one line per problem.
 | `USER_ID` | `local` | The user memories are saved for. Used until authentication exists, and only when `ENVIRONMENT` is `local` |
 | `POSTGRES_PASSWORD` | required by compose | Password of the `postgres` service |
 
-All of these can go in `.env`; [`.env.example`](.env.example) lists them.
+[`.env.example`](.env.example) lists the values that belong in `.env`. The `RESEARCH_*` settings belong in the
+config files, where the name has no prefix and is lowercase: `RESEARCH_MAX_LINKS` is `max_links`. Use the
+variable only to change a value for one run.
 `LL_NUM_QUERIES`, `LL_NUM_RELATED_TOPICS`, `LL_RESULTS_PER_QUERY` and `LL_MAX_LINKS` are the old names
 of the `RESEARCH_*` settings. They still work.
 
@@ -417,7 +433,7 @@ The graph is `build_research_agent()` in `graph.py`. The steps are functions in 
   labelled `production`.
 - **A search backend.** Add a function in `search.py`, next to `search_searxng`, that takes a query
   and `max_results` and returns `list[SearchHit]`. Register it in `PROVIDERS` and add its name to
-  `SearchProvider` in `config.py`. `search_web` tries the names in `SEARCH_PROVIDERS`, in order.
+  `SearchProvider` in `config/__init__.py`. `search_web` tries the names in `SEARCH_PROVIDERS`, in order.
 
 ## Development
 

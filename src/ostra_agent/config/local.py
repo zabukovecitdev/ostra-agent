@@ -1,0 +1,1 @@
+CONFIG: dict[str, object] = {}

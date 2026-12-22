@@ -15,24 +15,27 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from ostra_agent.config import base, local, prod
+
 SearchProvider = Literal["searxng", "duckduckgo"]
+ENVIRONMENT_CONFIGS = {"local": local.CONFIG, "prod": prod.CONFIG}
 
 
 class Settings(BaseSettings):
-    """All settings, read from the environment or from `.env`."""
+    """The settings from environment variables, `.env` and the config files."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore", validate_by_name=True)
     gateway_base_url: HttpUrl = Field(description="OpenAI-compatible URL of the Langfuse AI Gateway, for example https://ai-gateway.example.com/openai/v1")
     gateway_api_key: SecretStr = Field(description="Gateway key the agent sends as a Bearer token")
     gateway_model: str = Field("ollama:qwen3.5:9b", description="Model id the gateway knows, as <connection>:<model>")
     gateway_timeout: PositiveFloat = Field(120, description="Seconds to wait for one model answer from the gateway")
-    num_queries: PositiveInt = Field(4, validation_alias=AliasChoices("RESEARCH_NUM_QUERIES", "LL_NUM_QUERIES"), description="Search queries the model writes")
-    num_related_topics: NonNegativeInt = Field(3, validation_alias=AliasChoices("RESEARCH_NUM_RELATED_TOPICS", "LL_NUM_RELATED_TOPICS"), description="Related topics the model suggests, each searched too (0 turns this off)")
-    results_per_query: PositiveInt = Field(8, validation_alias=AliasChoices("RESEARCH_RESULTS_PER_QUERY", "LL_RESULTS_PER_QUERY"), description="Results fetched per query")
-    max_links: PositiveInt = Field(10, validation_alias=AliasChoices("RESEARCH_MAX_LINKS", "LL_MAX_LINKS"), description="Links returned")
-    max_sources: PositiveInt = Field(5, validation_alias="RESEARCH_MAX_SOURCES", description="Top ranked pages to read through ostra-crawler after ranking")
-    max_parallel_fetches: PositiveInt = Field(3, le=5, validation_alias="RESEARCH_MAX_PARALLEL_FETCHES", description="How many pages to fetch at once, and how many note-extraction model calls to run at once (ostra-crawler allows 5 active crawls per client)")
-    max_page_chars: PositiveInt = Field(15000, validation_alias="RESEARCH_MAX_PAGE_CHARS", description="Max Markdown characters sent to the model when extracting notes from one page")
+    num_queries: PositiveInt = Field(validation_alias=AliasChoices("RESEARCH_NUM_QUERIES", "LL_NUM_QUERIES"), description="Search queries the model writes")
+    num_related_topics: NonNegativeInt = Field(validation_alias=AliasChoices("RESEARCH_NUM_RELATED_TOPICS", "LL_NUM_RELATED_TOPICS"), description="Related topics the model suggests, each searched too (0 turns this off)")
+    results_per_query: PositiveInt = Field(validation_alias=AliasChoices("RESEARCH_RESULTS_PER_QUERY", "LL_RESULTS_PER_QUERY"), description="Results fetched per query")
+    max_links: PositiveInt = Field(validation_alias=AliasChoices("RESEARCH_MAX_LINKS", "LL_MAX_LINKS"), description="Links returned")
+    max_sources: PositiveInt = Field(validation_alias="RESEARCH_MAX_SOURCES", description="Top ranked pages to read through ostra-crawler after ranking")
+    max_parallel_fetches: PositiveInt = Field(le=5, validation_alias="RESEARCH_MAX_PARALLEL_FETCHES", description="How many pages to fetch at once, and how many note-extraction model calls to run at once (ostra-crawler allows 5 active crawls per client)")
+    max_page_chars: PositiveInt = Field(validation_alias="RESEARCH_MAX_PAGE_CHARS", description="Max Markdown characters sent to the model when extracting notes from one page")
     search_providers: Annotated[list[SearchProvider], NoDecode] = Field(["searxng", "duckduckgo"], description="Comma-separated search backends, tried in this order")
     searxng_url: HttpUrl | None = Field(None, description="SearXNG base URL (unset skips SearXNG)")
     search_timeout: PositiveFloat = Field(10, description="Seconds to wait for one search request")
@@ -47,6 +50,21 @@ class Settings(BaseSettings):
     # Used until authentication exists: every run belongs to this one user. Then the user id comes from the login.
     # Allowed only when ENVIRONMENT is local, so a non-local deploy cannot start with this stand-in.
     user_id: str = Field("local", min_length=1, description="The user whose memories the agent saves and reads")
+
+    @model_validator(mode="before")
+    @classmethod
+    def add_environment_config(cls, values: dict[str, object]) -> dict[str, object]:
+        """Adds the values from the config files. Environment variables and `.env` have priority.
+
+        Args:
+            values: The values from environment variables and `.env`.
+
+        Returns:
+            The values, together with the values from the config files.
+        """
+        environment = cls.normalize_environment(values.get("environment", "local"))
+
+        return base.CONFIG | ENVIRONMENT_CONFIGS.get(str(environment), {}) | values
 
     @field_validator("search_providers", mode="before")
     @classmethod
@@ -140,7 +158,7 @@ def format_errors(error: ValidationError) -> str:
         The message to show on start.
     """
     accepted = _env_names()
-    lines = ["Invalid configuration (set these in the environment or in .env):"]
+    lines = ["Invalid configuration (set these in the environment, in .env or in the config files):"]
     for problem in error.errors():
         loc = problem["loc"]
         raw = str(loc[0]).upper() if loc else "CONFIGURATION"
