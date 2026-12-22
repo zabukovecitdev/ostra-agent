@@ -3,6 +3,15 @@
 A LangGraph agent that uses a model behind your Langfuse AI Gateway to search the web and return a short,
 ranked list of URLs (docs, tutorials, articles, courses) for learning any topic.
 
+## Demo
+
+Watch the web app run a research query end to end: live progress through each agent step, a cited
+step-by-step guide, and the built-in Markdown source viewer.
+
+[![Ostra Research app workflow demo](docs/assets/ostra-agent-demo-poster.jpg)](docs/assets/ostra-agent-demo.mp4)
+
+[Watch the demo video](docs/assets/ostra-agent-demo.mp4) (~49s)
+
 ## How it works
 
 ```mermaid
