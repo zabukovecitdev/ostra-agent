@@ -3,10 +3,17 @@ services:
     build: .
     image: ostra-agent:latest
     profiles: [cli]
-    env_file: .env
+    env_file: &agent-env-file
+      - path: .env
+        required: false
     environment: &agent-environment
+      GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:-https://ai-gateway.example.com/openai/v1}
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-dev-gateway-key}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://langfuse.example.com}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-pk-lf-dev}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-sk-lf-dev}
       SEARXNG_URL: http://searxng:8080
-      DATABASE_URL: postgresql://ostra:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/ostra
+      DATABASE_URL: postgresql://ostra:${POSTGRES_PASSWORD:-dev-postgres-password}@postgres:5432/ostra
     depends_on: &agent-dependencies
       searxng:
         condition: service_started
@@ -18,7 +25,7 @@ services:
     image: ostra-agent:latest
     entrypoint: ["ostra-agent-api"]
     command: ["--host", "0.0.0.0", "--port", "8000"]
-    env_file: .env
+    env_file: *agent-env-file
     environment: *agent-environment
     depends_on: *agent-dependencies
     ports:
@@ -46,7 +53,7 @@ services:
   searxng:
     image: docker.io/searxng/searxng:${SEARXNG_VERSION:-latest}
     environment:
-      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env}
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-dev-searxng-secret}
       SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:-}
       GRANIAN_HOST: 0.0.0.0
     volumes:
@@ -63,7 +70,7 @@ services:
     environment:
       POSTGRES_USER: ostra
       POSTGRES_DB: ostra
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-postgres-password}
     volumes:
       - pgdata:/var/lib/postgresql/data
     restart: unless-stopped

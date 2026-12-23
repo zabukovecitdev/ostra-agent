@@ -216,7 +216,7 @@ To add a backend, see [Extending](#extending).
 
 With Docker, compose runs SearXNG as the `searxng` service with [`searxng/settings.yml`](searxng/settings.yml)
 (JSON API on, rate limiter off). It publishes no port, so only the agent containers reach it.
-It needs a secret, kept in `.env` (git-ignored):
+Compose has a development secret for it. To use your own, put it in `.env` (git-ignored):
 
 ```bash
 echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
@@ -258,7 +258,7 @@ The settings are checked on start: a missing or invalid value stops the program 
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |
-| `SEARXNG_SECRET` | required by compose | SearXNG `server.secret_key` |
+| `SEARXNG_SECRET` | a development value in compose | SearXNG `server.secret_key` |
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `ostra-agent-api` listens |
 | `LANGFUSE_BASE_URL` | required | Your Langfuse server: prompts come from it, traces go to it |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
@@ -268,7 +268,7 @@ The settings are checked on start: a missing or invalid value stops the program 
 | `DATABASE_URL` | unset (the `postgres` service in compose) | Postgres for checkpoints and memories; unset keeps them in memory |
 | `ENVIRONMENT` | `local` | Where the app runs. Only `local` may use the `USER_ID` stand-in; any other value stops start until authentication is configured |
 | `USER_ID` | `local` | The user memories are saved for. Used until authentication exists, and only when `ENVIRONMENT` is `local` |
-| `POSTGRES_PASSWORD` | required by compose | Password of the `postgres` service |
+| `POSTGRES_PASSWORD` | a development value in compose | Password of the `postgres` service |
 
 [`.env.example`](.env.example) lists the values that belong in `.env`. The `RESEARCH_*` settings belong in the
 config files, where the name has no prefix and is lowercase: `RESEARCH_MAX_LINKS` is `max_links`. Use the
@@ -389,15 +389,27 @@ your CA and the public roots read-only and set `SSL_CERT_FILE` to it.
 ## Docker
 
 ```bash
-echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env   # once
-echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env # once
-docker compose build
-docker compose up -d api                      # streaming API on http://localhost:8000 (API_PORT to change)
+docker compose up -d --build                  # web app on http://localhost:8080, API on http://localhost:8000
 docker compose run --rm agent "rust async programming"
 docker compose run --rm agent "kubernetes operators" -n 5 --json --model ollama:llama3.1:8b
 ```
 
-The `agent` and `api` containers get every setting from `.env`. Compose replaces two of them, `SEARXNG_URL`
+Compose has a development default for each value, so all services start without a `.env` file. A search also needs
+your own gateway and Langfuse. Put these values in `.env`, then run the command again:
+
+```bash
+GATEWAY_BASE_URL=
+GATEWAY_API_KEY=
+LANGFUSE_BASE_URL=
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+```
+
+Until then, a search stops with an error that names the value to check. The default passwords are public and only
+for development: set `POSTGRES_PASSWORD` and `SEARXNG_SECRET` in `.env` for any other use. Postgres keeps the
+password of its first start, so a later change needs a new `pgdata` volume.
+
+The `agent` and `api` containers get all other settings from `.env` too. Compose replaces two of them, `SEARXNG_URL`
 and `DATABASE_URL`, so the containers reach the `searxng` and `postgres` services.
 
 Or without compose:
