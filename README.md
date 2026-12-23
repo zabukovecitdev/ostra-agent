@@ -54,7 +54,9 @@ so reading them in this order works:
 | File | What it holds |
 | --- | --- |
 | `errors.py` | `UserFacingError` and the one-line messages for a gateway or Langfuse connection failure |
-| `config.py` | Validated settings (`pydantic-settings`), read from environment variables and `.env` |
+| `config/base.py` | The values that all environments share, for example how many links to return |
+| `config/local.py`, `config/prod.py` | Only the values that are different in that environment |
+| `config/__init__.py` | `Settings` (`pydantic-settings`): reads and checks the values from the files above, `.env` and environment variables |
 | `memory.py` | `open_memory()`: the checkpointer and store, in Postgres when `DATABASE_URL` is set, else in memory |
 | `tracing.py` | Langfuse: `start_langfuse()` makes the client, `run_config()` traces a graph run, `flush()` |
 | `prompts.py` | The names of the prompts in Langfuse, and `load_prompt()` which fetches one |
@@ -96,6 +98,20 @@ from ostra_agent.graph import research
 for r in research("vector databases"):
     print(r.kind, r.url, r.reason)
 ```
+
+### Run from an IDE
+
+PyCharm reads the shared run configurations in `.run/`, and VS Code reads `.vscode/launch.json`. Both have
+the same four entries. Do the setup above first, and run `npm install` in `web/` once.
+
+| Entry | What it starts |
+| --- | --- |
+| `App` | The API and the web app together, on http://localhost:5173 |
+| `API` | The HTTP API on http://localhost:8000 |
+| `Web` | The web app only |
+| `CLI` | The command line agent. It asks for a topic first |
+
+VS Code needs the Python extension. PyCharm needs its JavaScript plugin for `Web` and `App`.
 
 ## HTTP API (streaming)
 
@@ -183,7 +199,6 @@ falls back to English. To add a language, copy `en.ts`, translate it and add it 
 
 With Docker, `docker compose up -d web` serves the built app on http://localhost:8080
 (`WEB_PORT` to change) and proxies `/research` to the `api` service, so no CORS setup is needed.
-It runs nginx with the same hardening as the other services.
 
 ## Search
 
@@ -201,7 +216,7 @@ To add a backend, see [Extending](#extending).
 
 With Docker, compose runs SearXNG as the `searxng` service with [`searxng/settings.yml`](searxng/settings.yml)
 (JSON API on, rate limiter off). It publishes no port, so only the agent containers reach it.
-It needs a secret, kept in `.env` (git-ignored):
+Compose has a development secret for it. To use your own, put it in `.env` (git-ignored):
 
 ```bash
 echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
@@ -212,8 +227,20 @@ Wikidata and OpenStreetMap engines stay off without one.
 
 ## Configuration
 
-Settings come from environment variables, then from `.env` in the working directory. They are checked on start:
-a missing or invalid value stops the program with one line per problem.
+Each setting comes from the first of these places that has a value:
+
+1. Environment variables.
+2. `.env` in the working directory. Use it for secrets and private addresses.
+3. `config/local.py` or `config/prod.py`, selected with `ENVIRONMENT` (`local` or `prod`).
+4. `config/base.py`, then the default in `Settings`.
+
+To change a value for one environment, put it in that file. Commit the file, and do not put secrets in it:
+
+```python
+CONFIG: dict[str, object] = {"max_links": 5, "num_queries": 2}
+```
+
+The settings are checked on start: a missing or invalid value stops the program with one line per problem.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -231,7 +258,7 @@ a missing or invalid value stops the program with one line per problem.
 | `SEARCH_PROVIDERS` | `searxng,duckduckgo` | Search backends, tried in this order |
 | `SEARXNG_URL` | unset (`http://searxng:8080` in compose) | SearXNG base URL; unset skips SearXNG |
 | `SEARCH_TIMEOUT` | `10` | Seconds per search request |
-| `SEARXNG_SECRET` | required by compose | SearXNG `server.secret_key` |
+| `SEARXNG_SECRET` | a development value in compose | SearXNG `server.secret_key` |
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | Where `ostra-agent-api` listens |
 | `LANGFUSE_BASE_URL` | required | Your Langfuse server: prompts come from it, traces go to it |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | required | Langfuse project keys |
@@ -241,9 +268,11 @@ a missing or invalid value stops the program with one line per problem.
 | `DATABASE_URL` | unset (the `postgres` service in compose) | Postgres for checkpoints and memories; unset keeps them in memory |
 | `ENVIRONMENT` | `local` | Where the app runs. Only `local` may use the `USER_ID` stand-in; any other value stops start until authentication is configured |
 | `USER_ID` | `local` | The user memories are saved for. Used until authentication exists, and only when `ENVIRONMENT` is `local` |
-| `POSTGRES_PASSWORD` | required by compose | Password of the `postgres` service |
+| `POSTGRES_PASSWORD` | a development value in compose | Password of the `postgres` service |
 
-All of these can go in `.env`; [`.env.example`](.env.example) lists them.
+[`.env.example`](.env.example) lists the values that belong in `.env`. The `RESEARCH_*` settings belong in the
+config files, where the name has no prefix and is lowercase: `RESEARCH_MAX_LINKS` is `max_links`. Use the
+variable only to change a value for one run.
 `LL_NUM_QUERIES`, `LL_NUM_RELATED_TOPICS`, `LL_RESULTS_PER_QUERY` and `LL_MAX_LINKS` are the old names
 of the `RESEARCH_*` settings. They still work.
 
@@ -360,37 +389,35 @@ your CA and the public roots read-only and set `SSL_CERT_FILE` to it.
 ## Docker
 
 ```bash
-echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env   # once
-echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env # once
-docker compose build
-docker compose up -d api                      # streaming API on http://localhost:8000 (API_PORT to change)
+docker compose up -d --build                  # web app on http://localhost:8080, API on http://localhost:8000
 docker compose run --rm agent "rust async programming"
-GATEWAY_MODEL=ollama:llama3.1:8b docker compose run --rm agent "kubernetes operators" -n 5 --json
+docker compose run --rm agent "kubernetes operators" -n 5 --json --model ollama:llama3.1:8b
 ```
 
-Or without compose, with the same hardening flags:
+Compose has a development default for each value, so all services start without a `.env` file. A search also needs
+your own gateway and Langfuse. Put these values in `.env`, then run the command again:
+
+```bash
+GATEWAY_BASE_URL=
+GATEWAY_API_KEY=
+LANGFUSE_BASE_URL=
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+```
+
+Until then, a search stops with an error that names the value to check. The default passwords are public and only
+for development: set `POSTGRES_PASSWORD` and `SEARXNG_SECRET` in `.env` for any other use. Postgres keeps the
+password of its first start, so a later change needs a new `pgdata` volume.
+
+The `agent` and `api` containers get all other settings from `.env` too. Compose replaces two of them, `SEARXNG_URL`
+and `DATABASE_URL`, so the containers reach the `searxng` and `postgres` services.
+
+Or without compose:
 
 ```bash
 docker build -t ostra-agent .
-docker run --rm \
-  --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
-  --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges:true \
-  -e GATEWAY_BASE_URL=https://ai-gateway.example.com/openai/v1 -e GATEWAY_API_KEY \
-  -e LANGFUSE_BASE_URL=https://langfuse.example.com -e LANGFUSE_PUBLIC_KEY -e LANGFUSE_SECRET_KEY \
-  ostra-agent "rust async programming"
+docker run --rm --env-file .env ostra-agent "rust async programming"
 ```
-
-Security:
-
-- **Non-root**: the image runs as UID/GID 10001 with no login shell. The app files are owned by root, so the agent can't change them.
-- **No privilege escalation**: every setuid/setgid bit is removed from the image. Compose also drops all Linux capabilities and sets `no-new-privileges`.
-- The `api`, `agent`, `web`, `searxng` and `postgres` services share the same hardening settings in `compose.yaml`.
-  Postgres runs as its image's `postgres` user (UID 70), keeps its data in the `pgdata` volume, and has no published port.
-  SearXNG runs as its image's own non-root user (UID 977) with `/etc/searxng` and its cache on tmpfs,
-  and `settings.yml` mounted read-only.
-- **Read-only filesystem**: compose mounts the root filesystem read-only, with only a small `noexec` tmpfs at `/tmp`.
-  This is a runtime setting, so use `compose.yaml` or the flags above (in Kubernetes: `readOnlyRootFilesystem: true`,
-  `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).
 
 ### Reading pages with ostra-crawler
 
@@ -418,9 +445,11 @@ The graph is `build_research_agent()` in `graph.py`. The steps are functions in 
   labelled `production`.
 - **A search backend.** Add a function in `search.py`, next to `search_searxng`, that takes a query
   and `max_results` and returns `list[SearchHit]`. Register it in `PROVIDERS` and add its name to
-  `SearchProvider` in `config.py`. `search_web` tries the names in `SEARCH_PROVIDERS`, in order.
+  `SearchProvider` in `config/__init__.py`. `search_web` tries the names in `SEARCH_PROVIDERS`, in order.
 
 ## Development
+
+[`CLAUDE.md`](CLAUDE.md) has the rules for code, docstrings and pull requests.
 
 ```bash
 uv run pre-commit install   # once: runs the checks below before every commit

@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from ostra_agent.config import Settings, load_settings
+from ostra_agent.config import ENVIRONMENT_CONFIGS, Settings, base, load_settings
 
 
 @pytest.fixture(autouse=True)
@@ -92,6 +92,47 @@ def test_reads_dotenv_file(monkeypatch, tmp_path):
     (tmp_path / ".env").write_text("GATEWAY_BASE_URL=http://from-dotenv/openai/v1\n")
 
     assert str(Settings().gateway_base_url) == "http://from-dotenv/openai/v1"
+
+
+def test_environment_config_replaces_the_shared_value(monkeypatch):
+    monkeypatch.setitem(ENVIRONMENT_CONFIGS, "local", {"max_links": 5, "gateway_timeout": 60})
+    monkeypatch.setitem(ENVIRONMENT_CONFIGS, "prod", {"max_links": 20})
+    monkeypatch.setenv("ENVIRONMENT", " Local ")
+
+    settings = Settings()
+
+    assert settings.max_links == 5
+    assert settings.gateway_timeout == 60
+
+
+def test_prod_uses_its_own_config(monkeypatch):
+    monkeypatch.setitem(ENVIRONMENT_CONFIGS, "prod", {"max_links": 0})
+    monkeypatch.setenv("ENVIRONMENT", "prod")
+
+    with pytest.raises(ValidationError, match="greater than 0"):
+        Settings()
+
+
+@pytest.mark.parametrize("name", ["RESEARCH_MAX_LINKS", "LL_MAX_LINKS"])
+def test_environment_variable_replaces_the_environment_config(monkeypatch, name):
+    monkeypatch.setitem(ENVIRONMENT_CONFIGS, "local", {"max_links": 5})
+    monkeypatch.setenv(name, "3")
+
+    assert Settings().max_links == 3
+
+
+def test_dotenv_selects_the_environment(monkeypatch, tmp_path):
+    monkeypatch.delenv("ENVIRONMENT")
+    monkeypatch.setitem(ENVIRONMENT_CONFIGS, "prod", {"max_links": 0})
+    (tmp_path / ".env").write_text("ENVIRONMENT=prod\n")
+
+    with pytest.raises(ValidationError, match="greater than 0"):
+        Settings()
+
+
+@pytest.mark.parametrize("config", [base.CONFIG, *ENVIRONMENT_CONFIGS.values()])
+def test_config_files_contain_only_known_settings(config):
+    assert config.keys() <= Settings.model_fields.keys()
 
 
 def test_stops_with_one_line_per_problem(monkeypatch):
