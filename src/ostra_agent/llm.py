@@ -1,8 +1,10 @@
 import threading
 import time
+from typing import Any, cast
 
 import openai
 from langchain_core.exceptions import OutputParserException
+from langchain_core.language_models.base import LanguageModelInput
 from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
@@ -25,7 +27,7 @@ breaker_lock = threading.Lock()
 
 
 def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.0, **variables: object) -> T:
-    """Fills a Langfuse prompt, sends it to the model through the AI gateway, and parses the answer.
+    """Fills a Langfuse chat prompt, sends it to the model through the AI gateway, and parses the answer.
 
     The prompt goes into the call's metadata, so the trace in Langfuse shows which prompt version
     produced the answer. Output that is cut off or does not match the schema is rare but fatal,
@@ -47,7 +49,7 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.
             call, or calls are paused after repeated gateway failures.
     """
     prompt = load_prompt(prompt_name)
-    chain = (
+    chain: Runnable[LanguageModelInput, Any] = (
         get_model(temperature)
         .with_structured_output(schema)
         .with_retry(
@@ -58,7 +60,9 @@ def ask[T: BaseModel](schema: type[T], prompt_name: str, temperature: float = 0.
         .with_config(metadata={"langfuse_prompt": prompt})
     )
     try:
-        answer = call_gateway(chain, prompt.compile(**variables))
+        # Langfuse returns plain role/content dicts; ChatOpenAI accepts that shape.
+        messages = cast(LanguageModelInput, prompt.compile(**variables))
+        answer = call_gateway(chain, messages)
     except openai.APIError as error:
         raise gateway_failure(
             error,
@@ -95,7 +99,7 @@ def get_model(temperature: float = 0.0) -> ChatOpenAI:
     )
 
 
-def call_gateway[R](chain: Runnable[str, R], prompt: str) -> R:
+def call_gateway[R](chain: Runnable[LanguageModelInput, R], messages: LanguageModelInput) -> R:
     """Runs a model call, with a simple circuit breaker in front of the gateway.
 
     After `FAILURES_BEFORE_PAUSE` gateway failures in a row, calls stop for `PAUSE_SECONDS`
@@ -113,7 +117,7 @@ def call_gateway[R](chain: Runnable[str, R], prompt: str) -> R:
 
     Args:
         chain: The model call to run, as built by `ask()`.
-        prompt: The text to send to the model.
+        messages: The compiled chat messages (`system` and `user`) to send to the model.
 
     Returns:
         What the chain returns.
@@ -131,7 +135,7 @@ def call_gateway[R](chain: Runnable[str, R], prompt: str) -> R:
             paused_until = now + PAUSE_SECONDS
         epoch_at_start = breaker_epoch
     try:
-        answer = chain.invoke(prompt)
+        answer = chain.invoke(messages)
     except GATEWAY_ERRORS:
         _count_gateway_failure(is_probe, epoch_at_start)
         raise

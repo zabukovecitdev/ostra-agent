@@ -236,4 +236,43 @@ def test_ask_fills_the_langfuse_prompt(fake_model):
 
     llm.ask(SearchPlan, "plan-queries", topic="rust", k=2)
 
-    assert model.prompt == "plan-queries\ntopic: rust\nk: 2"
+    assert model.prompt == [
+        {"role": "system", "content": "system for plan-queries"},
+        {"role": "user", "content": "plan-queries\ntopic: rust\nk: 2"},
+    ]
+
+
+def test_ask_passes_chat_messages_and_langfuse_prompt_metadata(monkeypatch):
+    seen = {}
+
+    def capture(chain, messages):
+        seen["messages"] = messages
+        seen["metadata"] = chain.config["metadata"]
+        return SearchPlan(queries=["a"])
+
+    monkeypatch.setattr(llm, "call_gateway", capture)
+
+    answer = llm.ask(SearchPlan, "plan-queries", topic="rust", k=2)
+
+    assert answer.queries == ["a"]
+    assert seen["messages"][0]["role"] == "system"
+    assert seen["messages"][1]["role"] == "user"
+    assert "topic: rust" in seen["messages"][1]["content"]
+    assert "langfuse_prompt" in seen["metadata"]
+    assert seen["metadata"]["langfuse_prompt"].name == "plan-queries"
+
+
+def test_call_gateway_invokes_the_chain_with_chat_messages():
+    received = []
+
+    def remember(messages):
+        received.append(messages)
+        return "ok"
+
+    messages = [
+        {"role": "system", "content": "trusted"},
+        {"role": "user", "content": "<user_topic>rust</user_topic>"},
+    ]
+
+    assert llm.call_gateway(RunnableLambda(remember), messages) == "ok"
+    assert received == [messages]
