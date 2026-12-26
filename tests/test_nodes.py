@@ -20,24 +20,22 @@ from ostra_agent.models import (
     Selection,
 )
 from ostra_agent.nodes import (
-    dedupe,
+    _clean_texts,
+    _format_candidates,
+    _notes_from_page,
+    _page_key,
+    _read_page,
+    _remove_duplicates,
     expand_topics,
     extract_notes,
     fetch_sources,
-    format_candidates,
-    normalize_url,
-    notes_from_page,
     pages_to_fetch,
     plan,
     rank,
-    read_ranked_page,
-    short_list,
     write_answer,
 )
 from ostra_agent.search import SearchHit
 
-# Used by the extract_notes contextvars regression test. ThreadPoolExecutor workers do not
-# inherit ContextVar values unless extract_notes copies the calling context into each worker.
 _NOTE_WORKER_TOKEN: contextvars.ContextVar[object | None] = contextvars.ContextVar(
     "note_worker_token", default=None
 )
@@ -92,20 +90,22 @@ def test_rank_puts_candidates_in_the_prompt(fake_model):
 
 
 def test_format_candidates_truncates_snippets():
-    out = format_candidates([SearchHit(url="u", title="t", snippet="y" * 500)])
+    out = _format_candidates([SearchHit(url="u", title="t", snippet="y" * 500)])
     assert out.count("y") == 200
 
 
 def test_normalize_url_ignores_scheme_www_slash_and_fragment():
-    assert normalize_url("https://www.Example.com/docs/#intro") == normalize_url("http://example.com/docs")
+    assert _page_key("https://www.Example.com/docs/#intro") == _page_key("http://example.com/docs")
 
 
 def test_dedupe_keeps_first_occurrence():
     hits = [hit("https://a.com/x", "first"), hit("http://www.a.com/x/", "second"), hit("https://b.com")]
-    assert [h.title for h in dedupe(hits)] == ["first", "t"]
+    assert [h.title for h in _remove_duplicates(hits)] == ["first", "t"]
 
 
-def test_pages_to_fetch_skips_videos_and_keeps_ranked_indexes():
+def test_pages_to_fetch_skips_videos_and_keeps_ranked_indexes(monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
+    monkeypatch.setattr(settings, "max_sources", 2)
     resources = [
         resource("https://a.com", "A", "article"),
         resource("https://b.com", "B", "video"),
@@ -113,7 +113,7 @@ def test_pages_to_fetch_skips_videos_and_keeps_ranked_indexes():
         resource("https://d.com", "D", "documentation"),
     ]
 
-    assert [(index, item.url) for index, item in pages_to_fetch(resources, max_sources=2)] == [
+    assert [(index, item.url) for index, item in pages_to_fetch(resources)] == [
         (1, "https://a.com"),
         (3, "https://c.com"),
     ]
@@ -135,8 +135,6 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 3)
     monkeypatch.setattr(settings, "max_parallel_fetches", 2)
-    # Streamed read events must keep the full crawled text; RESEARCH_MAX_PAGE_CHARS only
-    # truncates later when notes are extracted for the model.
     monkeypatch.setattr(settings, "max_page_chars", 10)
     full_markdown = "abcdefghijklmnop"
     assert len(full_markdown) > settings.max_page_chars
@@ -149,10 +147,11 @@ def test_fetch_sources_reads_pages_and_keeps_going_on_failure(monkeypatch):
             raise RuntimeError("crawl down")
         if url.endswith("/slow"):
             return Page(url=url, done=False)
+
         return Page(url=url, done=True, status="completed", markdown=full_markdown)
 
-    monkeypatch.setattr("ostra_agent.nodes.fetch_page", fake_fetch_page)
-    monkeypatch.setattr("ostra_agent.nodes.progress_writer", lambda: streamed.append)
+    monkeypatch.setattr("ostra_agent.crawler.fetch_page", fake_fetch_page)
+    monkeypatch.setattr("ostra_agent.nodes._progress_writer", lambda: streamed.append)
 
     resources = [
         resource("https://a.com/ok", "OK"),
@@ -195,9 +194,9 @@ def test_read_ranked_page_retries_once_then_keeps_a_failed_status(monkeypatch):
             Page(url="https://a.com", done=True, status="failed", error="Not found."),
         ]
     )
-    monkeypatch.setattr("ostra_agent.nodes.fetch_page", lambda url: next(pages))
+    monkeypatch.setattr("ostra_agent.crawler.fetch_page", lambda url: next(pages))
 
-    source = read_ranked_page(2, resource("https://a.com", "A"))
+    source = _read_page(2, resource("https://a.com", "A"))
 
     assert source.index == 2
     assert source.error == "Not found."
@@ -208,9 +207,9 @@ def test_read_ranked_page_uses_fallback_when_exception_message_is_empty(monkeypa
     def fake_fetch_page(url):
         raise TimeoutError()
 
-    monkeypatch.setattr("ostra_agent.nodes.fetch_page", fake_fetch_page)
+    monkeypatch.setattr("ostra_agent.crawler.fetch_page", fake_fetch_page)
 
-    source = read_ranked_page(1, resource("https://a.com", "A"))
+    source = _read_page(1, resource("https://a.com", "A"))
 
     assert source.error == "TimeoutError"
     assert source.markdown == ""
@@ -275,6 +274,7 @@ def test_extract_notes_drops_only_the_failed_page(monkeypatch):
             raise ValueError("Invalid json output")
         if variables["url"].endswith("/boom"):
             raise RuntimeError("unexpected worker failure")
+
         return NotesContent(
             summary=f"notes for {variables['title']}",
             key_points=["a"],
@@ -282,7 +282,7 @@ def test_extract_notes_drops_only_the_failed_page(monkeypatch):
             pitfalls=[],
         )
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
 
     result = extract_notes(
         {
@@ -309,9 +309,10 @@ def test_extract_notes_drops_a_page_when_gateway_fails(monkeypatch):
     def fake_ask(schema, prompt_name, **variables):
         if variables["url"].endswith("/down"):
             raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
+
         return NotesContent(summary="kept", key_points=["one"], steps=[], pitfalls=[])
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
 
     result = extract_notes(
         {
@@ -333,7 +334,7 @@ def test_extract_notes_raises_when_every_page_hits_a_gateway_error(monkeypatch):
     def fake_ask(schema, prompt_name, **variables):
         raise UserFacingError("Langfuse has no prompt 'extract-notes'", "langfuse_prompt_missing")
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
 
     with pytest.raises(UserFacingError, match="extract-notes") as failure:
         extract_notes(
@@ -365,7 +366,7 @@ def test_extract_notes_raises_when_the_only_page_hits_a_gateway_error(monkeypatc
     def fake_ask(schema, prompt_name, **variables):
         raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
 
     with pytest.raises(UserFacingError, match="AI gateway unavailable") as failure:
         extract_notes(
@@ -386,7 +387,7 @@ def test_extract_notes_raises_user_facing_error_among_mixed_failures(monkeypatch
             raise ValueError("Invalid json output")
         raise UserFacingError("Langfuse rejected the API keys", "langfuse_auth")
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
 
     with pytest.raises(UserFacingError, match="Langfuse rejected") as failure:
         extract_notes(
@@ -410,7 +411,7 @@ def test_extract_notes_raises_user_facing_error_from_lowest_source_index(monkeyp
             raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
         raise UserFacingError("Langfuse has no prompt 'extract-notes'", "langfuse_prompt_missing")
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
 
     with pytest.raises(UserFacingError, match="extract-notes") as failure:
         extract_notes(
@@ -450,7 +451,7 @@ def test_extract_notes_trims_lists_longer_than_five(fake_model):
 
 
 def test_short_list_removes_blank_items():
-    assert short_list([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
+    assert _clean_texts([" ", "step", "", "  keep  ", "\t"]) == ["step", "keep"]
 
 
 def test_extract_notes_sorts_successful_notes_by_source_index(monkeypatch):
@@ -464,9 +465,10 @@ def test_extract_notes_sorts_successful_notes_by_source_index(monkeypatch):
             assert release_slow.wait(timeout=2)
         else:
             release_slow.set()
+
         return NotesContent(summary=variables["title"], key_points=[], steps=[], pitfalls=[])
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
 
     result = extract_notes(
         {
@@ -490,9 +492,10 @@ def test_extract_notes_passes_contextvars_to_worker_threads(monkeypatch):
 
     def fake_ask(schema, prompt_name, **variables):
         seen.append(_NOTE_WORKER_TOKEN.get())
+
         return NotesContent(summary=variables["title"], key_points=[], steps=[], pitfalls=[])
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", fake_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", fake_ask)
     token = _NOTE_WORKER_TOKEN.set(expected)
     try:
         result = extract_notes(
@@ -514,9 +517,8 @@ def test_extract_notes_passes_contextvars_to_worker_threads(monkeypatch):
 def test_notes_from_page_keeps_the_source_index(fake_model):
     fake_model(NotesContent(summary="S", key_points=[], steps=[], pitfalls=[]))
 
-    notes = notes_from_page("topic", fetched(4, title="T", markdown="# m"))
+    notes = _notes_from_page("topic", fetched(4, title="T", markdown="# m"))
 
-    assert notes is not None
     assert notes.index == 4
     assert notes.summary == "S"
 
@@ -628,7 +630,7 @@ def test_write_answer_skips_when_the_model_answer_is_bad(monkeypatch):
     def broken_ask(schema, prompt_name, **variables):
         raise ValueError("Invalid json output")
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", broken_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", broken_ask)
 
     result = write_answer(
         {
@@ -645,7 +647,7 @@ def test_write_answer_skips_when_the_gateway_fails(monkeypatch):
     def paused_ask(schema, prompt_name, **variables):
         raise UserFacingError("AI gateway unavailable, try again in a few seconds", "gateway_paused")
 
-    monkeypatch.setattr("ostra_agent.nodes.ask", paused_ask)
+    monkeypatch.setattr("ostra_agent.llm.ask", paused_ask)
 
     result = write_answer(
         {

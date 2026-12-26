@@ -172,7 +172,7 @@ def step_events(step: str, output: dict[str, Any], progress: dict[str, int]) -> 
     elif step == "rank":
         resources = output["resources"]
         yield sse("result", {"resources": [resource.model_dump() for resource in resources]})
-        if settings.ostra_crawler_mcp_url and pages_to_fetch(resources, settings.max_sources):
+        if pages_to_fetch(resources):
             yield sse("status", {"stage": "reading"})
     elif step in ("extract_notes", "write_answer"):
         yield from answer_stage_events(step, output)
@@ -191,6 +191,7 @@ def answer_stage_events(step: str, output: dict[str, Any]) -> Iterator[str]:
     if step == "extract_notes":
         if output.get("page_notes"):
             yield sse("status", {"stage": "writing"})
+
         return
     answer = output.get("answer")
     if answer is not None:
@@ -213,6 +214,7 @@ def error_event(topic: str, error: BaseException) -> str:
     """
     if isinstance(error, UserFacingError):
         log.error("research failed for %r: %s", topic, error)
+
         return sse("error", {"code": error.code, "message": str(error)})
     if isinstance(error, openai.APIError):
         failure = gateway_failure(
@@ -221,6 +223,7 @@ def error_event(topic: str, error: BaseException) -> str:
             model=settings.gateway_model,
         )
         log.error("research failed for %r: %s", topic, failure)
+
         return sse("error", {"code": failure.code, "message": str(failure)})
     if isinstance(error, (httpx.HTTPError, ssl.SSLError)):
         failure = langfuse_connection_failure(
@@ -229,8 +232,10 @@ def error_event(topic: str, error: BaseException) -> str:
             action="finish the run",
         )
         log.error("research failed for %r: %s", topic, failure)
+
         return sse("error", {"code": failure.code, "message": str(failure)})
     log.exception("research failed for %r", topic)
+
     return sse("error", {"code": "internal", "message": "Unexpected error. The API log has the details."})
 
 

@@ -1,13 +1,12 @@
 import json
 import re
 
-# openai uses httpx2 (a fork of httpx), so its errors take httpx2 requests.
 import httpx2
 import openai
 import pytest
 from fastapi.testclient import TestClient
 
-from ostra_agent import llm, nodes
+from ostra_agent import crawler, llm, search
 from ostra_agent.api import app, custom_events
 from ostra_agent.config import settings
 from ostra_agent.crawler import Page
@@ -32,6 +31,7 @@ def parse_sse(body):
     for block in body.strip().split("\n\n"):
         lines = dict(line.split(": ", 1) for line in block.splitlines())
         events.append((lines["event"], json.loads(lines["data"])))
+
     return events
 
 
@@ -136,6 +136,7 @@ def fake_agent(monkeypatch):
                     ],
                     next_topics=[],
                 )
+
             return Answer(
                 format="summary",
                 overview=Overview(
@@ -146,10 +147,11 @@ def fake_agent(monkeypatch):
                 steps=[],
                 next_topics=["related"],
             )
+
         return Selection(picks=[Pick(index=i, kind="article", reason="good") for i in range(4)])
 
-    monkeypatch.setattr(nodes, "ask", fake_ask)
-    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    monkeypatch.setattr(search, "search_web", fake_search_web)
 
 
 def test_stream_reports_progress_and_ends_with_results(fake_agent, monkeypatch):
@@ -187,8 +189,6 @@ def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkey
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 2)
     monkeypatch.setattr(settings, "max_parallel_fetches", 2)
-    # SSE read events must keep the full crawled text; RESEARCH_MAX_PAGE_CHARS only
-    # truncates later when notes are extracted for the model.
     monkeypatch.setattr(settings, "max_page_chars", 10)
     full_markdown = "abcdefghijklmnop"
     assert len(full_markdown) > settings.max_page_chars
@@ -196,9 +196,10 @@ def test_stream_reads_ranked_pages_when_crawler_is_configured(fake_agent, monkey
     def fake_fetch_page(url):
         if "tutorial" in url:
             raise RuntimeError("timeout")
+
         return Page(url=url, done=True, status="completed", markdown=full_markdown)
 
-    monkeypatch.setattr(nodes, "fetch_page", fake_fetch_page)
+    monkeypatch.setattr(crawler, "fetch_page", fake_fetch_page)
 
     with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
         events = parse_sse(response.read().decode())
@@ -258,10 +259,11 @@ def test_stream_skips_reading_status_when_rank_returns_only_videos(fake_agent, m
             return RelatedTopics(topics=["tokio"])
         if schema is SearchPlan:
             return SearchPlan(queries=["a tutorial", "b docs"])
+
         return Selection(picks=[Pick(index=i, kind="video", reason="watch") for i in range(4)])
 
-    monkeypatch.setattr(nodes, "ask", fake_ask)
-    monkeypatch.setattr(nodes, "fetch_page", lambda url: Page(url=url, done=True, markdown="# no"))
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    monkeypatch.setattr(crawler, "fetch_page", lambda url: Page(url=url, done=True, markdown="# no"))
 
     with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
         events = parse_sse(response.read().decode())
@@ -280,7 +282,7 @@ def test_stream_sends_error_event_when_the_model_fails(monkeypatch):
     def broken_model(schema, prompt_name, **variables):
         raise ConnectionError("gateway unreachable")
 
-    monkeypatch.setattr(nodes, "ask", broken_model)
+    monkeypatch.setattr(llm, "ask", broken_model)
 
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
         events = parse_sse(response.read().decode())
@@ -294,7 +296,7 @@ def test_stream_sends_the_code_of_a_user_facing_error(monkeypatch):
     def rejected_key(schema, prompt_name, **variables):
         raise UserFacingError("The AI gateway rejected the API key. Check GATEWAY_API_KEY.", "gateway_auth")
 
-    monkeypatch.setattr(nodes, "ask", rejected_key)
+    monkeypatch.setattr(llm, "ask", rejected_key)
 
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
         events = parse_sse(response.read().decode())
@@ -314,7 +316,7 @@ def test_stream_maps_a_rejected_gateway_key_instead_of_internal(monkeypatch):
         response = httpx2.Response(401, request=request)
         raise openai.AuthenticationError("invalid api key sk-secret-token", response=response, body=None)
 
-    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(search, "search_web", fake_search_web)
     monkeypatch.setattr(llm, "call_gateway", rejected)
 
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
@@ -337,7 +339,7 @@ def test_stream_maps_an_unknown_gateway_model(monkeypatch):
         response = httpx2.Response(404, request=request)
         raise openai.NotFoundError("no such model", response=response, body=None)
 
-    monkeypatch.setattr(nodes, "search_web", fake_search_web)
+    monkeypatch.setattr(search, "search_web", fake_search_web)
     monkeypatch.setattr(llm, "call_gateway", missing_model)
 
     with client.stream("GET", "/research/stream", params={"topic": "x"}) as response:
@@ -361,7 +363,7 @@ def test_stream_writes_guide_for_learn_query(fake_agent, monkeypatch):
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 2)
     page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
-    monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
+    monkeypatch.setattr(crawler, "fetch_page", lambda url: page)
 
     with client.stream(
         "GET",
@@ -388,7 +390,7 @@ def test_stream_writes_summary_for_what_is_query(fake_agent, monkeypatch):
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 2)
     page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
-    monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
+    monkeypatch.setattr(crawler, "fetch_page", lambda url: page)
 
     with client.stream(
         "GET",
@@ -412,9 +414,9 @@ def test_stream_keeps_links_when_write_answer_returns_no_answer(fake_agent, monk
     monkeypatch.setattr(settings, "ostra_crawler_mcp_url", "http://ostra-crawler:8080/mcp")
     monkeypatch.setattr(settings, "max_sources", 2)
     page = Page(url="https://example.com", done=True, status="completed", markdown="# ok")
-    monkeypatch.setattr(nodes, "fetch_page", lambda url: page)
+    monkeypatch.setattr(crawler, "fetch_page", lambda url: page)
 
-    working_ask = nodes.ask  # type: ignore[attr-defined]  # the fake from fake_agent()
+    working_ask = llm.ask
 
     def ask_with_uncited_answer(schema, prompt_name, **variables):
         if schema is Answer:
@@ -424,9 +426,10 @@ def test_stream_keeps_links_when_write_answer_returns_no_answer(fake_agent, monk
                 steps=[],
                 next_topics=[],
             )
+
         return working_ask(schema, prompt_name, **variables)
 
-    monkeypatch.setattr(nodes, "ask", ask_with_uncited_answer)
+    monkeypatch.setattr(llm, "ask", ask_with_uncited_answer)
 
     with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
         events = parse_sse(response.read().decode())
@@ -447,7 +450,7 @@ def test_stream_keeps_links_when_all_fetched_pages_fail(fake_agent, monkeypatch)
     def fail_fetch(_url):
         raise RuntimeError("timeout")
 
-    monkeypatch.setattr(nodes, "fetch_page", fail_fetch)
+    monkeypatch.setattr(crawler, "fetch_page", fail_fetch)
 
     with client.stream("GET", "/research/stream", params={"topic": "rust", "max_links": 2}) as response:
         events = parse_sse(response.read().decode())
