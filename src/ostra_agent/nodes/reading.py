@@ -10,6 +10,7 @@ from ostra_agent import crawler, llm
 from ostra_agent.config import settings
 from ostra_agent.errors import UserFacingError
 from ostra_agent.models import FetchedSource, NotesContent, PageNotes, Resource
+from ostra_agent.nodes.code_blocks import find_code_blocks, format_code_blocks, pick_code_blocks
 from ostra_agent.nodes.state import State
 from ostra_agent.nodes.texts import clean_texts
 from ostra_agent.prompts import EXTRACT_NOTES_PROMPT_NAME
@@ -17,6 +18,7 @@ from ostra_agent.prompts import EXTRACT_NOTES_PROMPT_NAME
 log = logging.getLogger(__name__)
 
 MAX_NOTE_ITEMS = 5
+MAX_NOTE_CODE_BLOCKS = 3
 
 
 def pages_to_fetch(resources: list[Resource]) -> list[tuple[int, Resource]]:
@@ -177,6 +179,7 @@ def _notes_from_page(topic: str, source: FetchedSource) -> PageNotes:
         UserFacingError: If Langfuse or the gateway fails.
         ValueError: If the answer of the model is not correct.
     """
+    code_blocks = find_code_blocks(source.markdown)
     content = llm.ask(
         NotesContent,
         EXTRACT_NOTES_PROMPT_NAME,
@@ -184,6 +187,7 @@ def _notes_from_page(topic: str, source: FetchedSource) -> PageNotes:
         title=source.title,
         url=source.url,
         markdown=source.markdown[: settings.max_page_chars],
+        code=format_code_blocks(code_blocks),
     )
 
     return PageNotes(
@@ -192,4 +196,5 @@ def _notes_from_page(topic: str, source: FetchedSource) -> PageNotes:
         key_points=clean_texts(content.key_points)[:MAX_NOTE_ITEMS],
         steps=clean_texts(content.steps)[:MAX_NOTE_ITEMS],
         pitfalls=clean_texts(content.pitfalls)[:MAX_NOTE_ITEMS],
+        code=pick_code_blocks(content.code_numbers, code_blocks)[:MAX_NOTE_CODE_BLOCKS],
     )

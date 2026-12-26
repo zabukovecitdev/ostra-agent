@@ -1,6 +1,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 ResourceKind = Literal["documentation", "tutorial", "article", "course", "video", "reference", "other"]
 
@@ -55,6 +56,13 @@ class FetchedSource(BaseModel):
     error: str = ""
 
 
+class CodeBlock(BaseModel):
+    """A code block or a command, copied from a page without changes."""
+
+    language: str
+    text: str
+
+
 class NotesContent(BaseModel):
     """The model's answer for one page: short notes without the source index.
 
@@ -65,6 +73,10 @@ class NotesContent(BaseModel):
     key_points: list[str] = Field(description="Up to five important facts or ideas.")
     steps: list[str] = Field(description="Up to five practical steps, if any.")
     pitfalls: list[str] = Field(description="Up to five warnings or common mistakes, if any.")
+    code_numbers: list[int] = Field(
+        default_factory=list,
+        description="Up to three numbers of the most useful blocks in <page_code>. Empty if none.",
+    )
 
 
 class PageNotes(BaseModel):
@@ -79,22 +91,41 @@ class PageNotes(BaseModel):
     key_points: list[str]
     steps: list[str]
     pitfalls: list[str]
+    code: list[CodeBlock] = Field(default_factory=list)
 
 
 class Overview(BaseModel):
-    """Opening text of the final answer, with source citations by index."""
+    """Opening text of the final answer, with source citations by index.
+
+    The model fills `code_numbers`. The write step then fills `code`, which the model does not see.
+    """
 
     text: str = Field(description="Intro for a guide, or 2-4 sentences for a summary. Never empty.")
     sources: list[int] = Field(description="At least one 1-based index of a page note cited in the overview.")
+    code_numbers: list[int] = Field(
+        default_factory=list,
+        exclude=True,
+        description="Numbers of the code blocks in the notes that show this part. Empty if none.",
+    )
+    code: SkipJsonSchema[list[CodeBlock]] = Field(default_factory=list)
 
 
 class GuideStep(BaseModel):
-    """One step in a learning guide, with source citations by index."""
+    """One step in a learning guide, with source citations by index.
+
+    The model fills `code_numbers`. The write step then fills `code`, which the model does not see.
+    """
 
     title: str = Field(description="Short step title.")
     explanation: str = Field(description="What to learn or do in this step.")
     try_this: str = Field(default="", description="Optional short practice tip.")
     sources: list[int] = Field(description="At least one 1-based index of a page note cited in this step.")
+    code_numbers: list[int] = Field(
+        default_factory=list,
+        exclude=True,
+        description="Numbers of the code blocks in the notes that show this part. Empty if none.",
+    )
+    code: SkipJsonSchema[list[CodeBlock]] = Field(default_factory=list)
 
 
 class Answer(BaseModel):

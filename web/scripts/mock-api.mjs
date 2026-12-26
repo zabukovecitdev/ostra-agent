@@ -53,6 +53,10 @@ function guideAnswer() {
         explanation: 'An async fn returns a Future. The body does not run until that future is polled by a runtime. Use .await to wait for other futures inside the function.',
         try_this: 'Write an async fn that performs a simple delay or mock network request to see it return a Future.',
         sources: [2],
+        code: [
+          { language: 'bash', text: 'cargo add tokio --features full' },
+          { language: 'rust', text: '#[tokio::main]\nasync fn main() {\n    let greeting = say_hello().await;\n    println!("{greeting}");\n}\n\nasync fn say_hello() -> String {\n    "hello".to_string()\n}' },
+        ],
       },
       {
         title: 'Run futures on Tokio',
@@ -89,6 +93,7 @@ function summaryAnswer() {
     overview: {
       text: 'Tokio is an asynchronous runtime for the Rust programming language. It provides the building blocks needed for writing network applications without blocking threads. The runtime schedules tasks on a work-stealing thread pool and offers timers, TCP/UDP networking, and task spawning so most async Rust apps can use it as their executor.',
       sources: [1, 2, 3],
+      code: [{ language: '', text: 'cargo add tokio --features full' }],
     },
     steps: [],
     next_topics: ['Tokio runtime configuration', 'Async synchronization primitives in Tokio', 'Using tokio::spawn and task management'],

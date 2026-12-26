@@ -1166,6 +1166,30 @@ describe('GuideStepCard', () => {
     expect(html).toContain('border-t-brand')
   })
 
+  it('shows the code of a step and copies it', async () => {
+    const user = userEvent.setup()
+    render(
+      createElement(GuideStepCard, {
+        step: {
+          title: 'Install',
+          explanation: 'Add the package.',
+          try_this: '',
+          sources: [1],
+          code: [{ language: 'bash', text: 'cargo add tokio\ncargo run' }],
+        },
+        index: 1,
+        sourceCount: 1,
+        onCite: () => {},
+      }),
+    )
+    expect(screen.getByText('bash')).toBeTruthy()
+    expect(document.querySelector('pre code')?.textContent).toBe('cargo add tokio\ncargo run')
+
+    await user.click(screen.getByRole('button', { name: t.copyMarkdown }))
+    expect(await screen.findByText(t.copied)).toBeTruthy()
+    expect(await navigator.clipboard.readText()).toBe('cargo add tokio\ncargo run')
+  })
+
   it('hides the practice box when try_this is empty', () => {
     const html = renderToStaticMarkup(
       createElement(GuideStepCard, {

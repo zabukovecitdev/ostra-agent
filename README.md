@@ -40,9 +40,11 @@ flowchart TD
    Videos are skipped. When the crawler URL is unset, this step does nothing. See
    [Reading pages with ostra-crawler](#reading-pages-with-ostra-crawler).
 6. **extract_notes**: for each fetched page that has text, the model writes short notes (summary, key points,
-   steps, pitfalls). Pages that failed to load are skipped.
+   steps, pitfalls) and selects up to three code blocks or commands by number. Thus the code is always an
+   exact copy from the page. Pages that failed to load are skipped.
 7. **write_answer**: when notes exist, the model writes one guide or short summary that cites those notes by
    index. Learning or how-to topics get a step-by-step guide; short what-is topics get a summary.
+   Each step can show code blocks from the notes, which the model also selects by number.
 8. **remember**: the run (topic, related topics, resources) is saved as a memory of the user in `USER_ID`.
    See [Memory](#memory).
 
@@ -70,6 +72,7 @@ so reading them in this order works:
 | `nodes/reading.py` | `fetch_sources` and `extract_notes` |
 | `nodes/answering.py` | `write_answer` |
 | `nodes/remembering.py` | `remember` |
+| `nodes/code_blocks.py` | Finds the code blocks and commands in a page, numbers them for the prompt, and gets the ones that the model selected |
 | `nodes/texts.py` | `clean_texts()`, which the steps share |
 | `graph.py` | `build_research_agent()` wires the steps into a LangGraph graph; also the compiled `research_graph`, `research_run()`, and `research()` |
 | `api.py` | The FastAPI app and the SSE stream |
@@ -146,7 +149,7 @@ Events arrive in this order:
 | `status` | `{"stage": "reading"}`, only when `OSTRA_CRAWLER_MCP_URL` is set and at least one non-video page is available to read |
 | `read` | `{"index": 1, "url": "...", "ok": true, "done": 1, "total": 3, "markdown": "# ...", "error": ""}`, one per page as each finishes (same condition). `index` is the 1-based ranked position. `markdown` is the full crawled Markdown from ostra-crawler (not capped by `RESEARCH_MAX_PAGE_CHARS`; that limit applies only when notes are extracted for the model). On failure, `ok` is false, `markdown` is empty, and `error` holds the reason |
 | `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
-| `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result` |
+| `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources", "code"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result`. The overview and each step have a `code` list of `{"language", "text"}`, which can be empty |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
 
@@ -351,8 +354,8 @@ The agent uses chat prompts (`system` + `user` roles), each in the version label
 | `related-topics` | `expand_topics` | `{{topic}}`, `{{k}}` (how many topics) |
 | `plan-queries` | `plan` | `{{topic}}`, `{{k}}` (how many queries) |
 | `rank-results` | `rank` | `{{topic}}`, `{{candidates}}` (the numbered search results), `{{k}}` (how many links) |
-| `extract-notes` | `extract_notes` | `{{topic}}`, `{{title}}`, `{{url}}`, `{{markdown}}` (page text, may be cut short) |
-| `write-answer` | `write_answer` | `{{topic}}`, `{{notes}}` (numbered page notes) |
+| `extract-notes` | `extract_notes` | `{{topic}}`, `{{title}}`, `{{url}}`, `{{markdown}}` (page text, may be cut short), `{{code}}` (the numbered code blocks of the page) |
+| `write-answer` | `write_answer` | `{{topic}}`, `{{notes}}` (numbered page notes, with their code blocks) |
 
 To create them, run this once on the host. The script is not in the Docker image, so
 `docker compose run` cannot run it:
