@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { t, toErrorCode, type ErrorCode, type ResourceKind } from '@/i18n'
+import { hostname } from '@/lib/url'
 
 /** Parses one SSE `data:` payload. Invalid JSON is ignored instead of breaking the stream. */
 export function readEventData(event: Event): unknown {
@@ -135,6 +136,7 @@ const stages: Stage[] = ['exploring', 'planning', 'searching', 'ranking', 'readi
 export function parseStage(payload: unknown): Stage | null {
   if (!payload || typeof payload !== 'object') return null
   const stage = (payload as { stage?: unknown }).stage
+
   return stages.includes(stage as Stage) ? (stage as Stage) : null
 }
 
@@ -153,6 +155,7 @@ export function parseAnswer(payload: unknown): Answer | null {
   }
   const steps = Array.isArray(data.steps) ? data.steps.flatMap((step) => parseGuideStep(step) ?? []) : []
   const next_topics = stringList(data.next_topics)
+
   return { format: data.format, overview, steps, next_topics }
 }
 
@@ -187,6 +190,7 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
           resources: clearInFlightReading(state.resources),
         }
       }
+
       return { ...state, stage: event.stage, done: 0, total: 0 }
     case 'topics': {
       if (state.phase !== 'running') return state
@@ -239,7 +243,7 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
           ...state.steps,
           {
             id: `read-${event.done}`,
-            label: t.steps.readPage(hostLabel(event.url)),
+            label: t.steps.readPage(hostname(event.url)),
             detail: event.ok ? t.steps.readOk : t.steps.readFailed,
           },
         ],
@@ -337,6 +341,7 @@ function failWithNotice(state: ResearchState, topic: string, code: ErrorCode): E
       ...(state.answer ? { answer: state.answer } : {}),
     }
   }
+
   return { phase: 'error', topic, steps, code }
 }
 
@@ -380,6 +385,7 @@ export function numberList(value: unknown): number[] {
     seen.add(item)
     out.push(item)
   }
+
   return out
 }
 
@@ -395,6 +401,7 @@ export function stringList(value: unknown): string[] {
     seen.add(text)
     out.push(text)
   }
+
   return out
 }
 
@@ -518,6 +525,7 @@ export function useResearch(maxLinks = 10) {
           const message = payload?.message
           console.error(`research failed (${code ?? 'no code'}): ${message ?? ''}`)
           update({ type: 'error', code: toErrorCode(code) })
+
           return
         }
         if (finished) return
@@ -542,12 +550,4 @@ export function useResearch(maxLinks = 10) {
   }, [close])
 
   return { state, start, reset }
-}
-
-function hostLabel(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return url
-  }
 }

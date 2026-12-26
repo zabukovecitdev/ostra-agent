@@ -1,17 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { SafeMarkdown } from '@/components/SafeMarkdown'
 import { kindLabel, t } from '@/i18n'
-import { SafeMarkdown, isSafeHref } from '@/lib/markdown'
 import type { TrackedResource } from '@/lib/research'
+import { hostname, isSafeHref } from '@/lib/url'
 import { cn } from '@/lib/utils'
-
-function hostname(url: string) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return url
-  }
-}
 
 function byteSizeLabel(markdown: string): string {
   const bytes = new TextEncoder().encode(markdown).length
