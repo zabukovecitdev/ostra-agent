@@ -90,7 +90,7 @@ convention = "google"
 max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
-"src/ostra_agent/config.py" = ["E501", "I001"]
+"src/ostra_agent/config/__init__.py" = ["E501", "I001"]
 # The CLI prints on purpose, and imports the agent only after parsing the arguments, so --help
 # works without a configured environment.
 "src/ostra_agent/cli.py" = ["T201", "PLC0415"]
@@ -99,7 +99,7 @@ max-complexity = 10
 "tests/*" = ["S101", "PLR2004", "ARG", "D", "E402", "PLC0415"]
 
 [tool.ruff.format]
-exclude = ["src/ostra_agent/config.py"]
+exclude = ["src/ostra_agent/config/__init__.py"]
 
 [tool.mypy]
 strict = true

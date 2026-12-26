@@ -155,6 +155,7 @@ def absolute_url(url: str) -> str | None:
         _http_url.validate_python(url)
     except ValidationError:
         return None
+
     return url
 
 
