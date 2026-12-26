@@ -230,7 +230,7 @@ export default function App() {
         </main>
 
         {resources && resources.length > 0 && (
-          <div className="hidden h-full shrink-0 lg:flex">
+          <div className="hidden h-full w-[26.5rem] shrink-0 lg:flex">
             <SourcesSidebar
               resources={resources}
               highlight={highlight}

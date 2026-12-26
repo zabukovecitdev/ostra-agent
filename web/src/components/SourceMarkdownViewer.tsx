@@ -119,7 +119,7 @@ export function SourceMarkdownViewer({
             {index}
           </span>
           <div className="min-w-0 flex-1 space-y-1">
-            <h2 className="text-foreground text-lg leading-snug font-semibold">{title}</h2>
+            <h2 className="text-foreground text-lg leading-snug font-semibold break-words">{title}</h2>
             <p className="text-muted-foreground truncate text-xs">{resource.url}</p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span
@@ -155,7 +155,7 @@ export function SourceMarkdownViewer({
         ) : resource.fetchStatus === 'failed' ? (
           <div className="border-destructive/30 bg-destructive/5 space-y-2 rounded-xl border px-4 py-4 text-sm">
             <p className="text-destructive font-medium">{t.sourceFailedTitle}</p>
-            <p className="text-foreground/80">{resource.error || t.sourceFailedFallback}</p>
+            <p className="text-foreground/80 [overflow-wrap:anywhere]">{resource.error || t.sourceFailedFallback}</p>
           </div>
         ) : resource.fetchStatus === 'skipped_video' ? (
           <p className="text-muted-foreground text-sm">{t.sourceSkippedVideo}</p>
