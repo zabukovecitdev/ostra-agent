@@ -288,7 +288,7 @@ def test_fetch_page_against_local_mcp_stub(mcp_crawler: str) -> None:
         crawler.fetch_page("https://example.com/bad-json")
 
     with pytest.raises(LookupError, match="no tool named"):
-        asyncio.run(crawler.call_tool("missing_tool", {}))
+        asyncio.run(crawler._call_tool("missing_tool", {}))
 
 
 def test_fetch_page_works_inside_a_running_event_loop(mcp_crawler: str) -> None:

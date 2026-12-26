@@ -47,9 +47,7 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr = Field(description="Langfuse project secret key (sk-lf-...)")
     database_url: SecretStr | None = Field(None, description="Postgres URL for checkpoints and memories, for example postgresql://user:password@host:5432/db (unset keeps them in memory)")
     environment: str = Field("local", description="Where the app runs. Only 'local' may use the USER_ID stand-in; any other value stops start until authentication is configured")
-    # Used until authentication exists: every run belongs to this one user. Then the user id comes from the login.
-    # Allowed only when ENVIRONMENT is local, so a non-local deploy cannot start with this stand-in.
-    user_id: str = Field("local", min_length=1, description="The user whose memories the agent saves and reads")
+    user_id: str = Field("local", min_length=1, description="The user whose memories the agent saves and reads. A stand-in until authentication exists")
 
     @model_validator(mode="before")
     @classmethod
@@ -69,48 +67,48 @@ class Settings(BaseSettings):
     @field_validator("search_providers", mode="before")
     @classmethod
     def split_comma_list(cls, value: object) -> object:
-        """Turns a comma-separated string into a list of lowercase names.
+        """Changes a comma-separated string into a list of lowercase names.
 
         Args:
-            value: The raw value, for example "searxng, DuckDuckGo".
+            value: The value, for example "searxng, DuckDuckGo".
 
         Returns:
-            The list of names without blanks, or the value unchanged when it is not a string.
+            The list of names. If the value is not a string, the same value.
         """
         if isinstance(value, str):
             return [name.strip().lower() for name in value.split(",") if name.strip()]
+
         return value
 
     @field_validator("environment", mode="before")
     @classmethod
     def normalize_environment(cls, value: object) -> object:
-        """Strips spaces and lowercases the environment name.
+        """Removes spaces from the environment name and changes it to lowercase.
 
         Args:
-            value: The raw value, for example " Production ".
+            value: The value, for example " Production ".
 
         Returns:
-            The cleaned name, "local" when the value is blank, or the value unchanged when it is not a string.
+            The clean name, or "local" for a blank value. If the value is not a string, the same value.
         """
         if isinstance(value, str):
             return value.strip().lower() or "local"
+
         return value
 
     @model_validator(mode="after")
     def require_authentication_outside_local(self) -> Self:
-        """Stops start outside local until real authentication exists.
-
-        The USER_ID stand-in is only for local work. A static USER_ID is not authentication,
-        so a non-local environment is refused even when USER_ID is set.
+        """Prevents a start outside the local environment, because there is no authentication.
 
         Returns:
-            The settings, when the environment is local.
+            The settings.
 
         Raises:
-            ValueError: When ENVIRONMENT is not local.
+            ValueError: If `ENVIRONMENT` is not local.
         """
         if self.environment != "local":
             raise ValueError(f"Configure authentication for environment '{self.environment}'")
+
         return self
 
 
@@ -118,46 +116,44 @@ def load_settings() -> Settings:
     """Reads the settings from the environment and from `.env`.
 
     Returns:
-        The validated settings.
+        The correct settings.
 
     Raises:
-        SystemExit: When a value is missing or invalid, or when ENVIRONMENT is not local.
+        SystemExit: If a value is missing or incorrect.
     """
     try:
         return Settings()
     except ValidationError as error:
-        message = authentication_guard_message(error)
-        if message:
-            sys.exit(message)
-        sys.exit(format_errors(error))
+        sys.exit(_authentication_message(error) or _format_errors(error))
 
 
-def authentication_guard_message(error: ValidationError) -> str | None:
-    """Returns the authentication-guard message from a settings error, if that is the failure.
+def _authentication_message(error: ValidationError) -> str | None:
+    """Finds the message about missing authentication in a settings error.
 
     Args:
         error: The validation error from `Settings`.
 
     Returns:
-        The message to show on start, or None when the error is a different problem.
+        The message. None if the error has a different cause.
     """
     for problem in error.errors():
         message = str(problem.get("msg", "")).removeprefix("Value error, ")
         if message.startswith("Configure authentication for environment "):
             return message
+
     return None
 
 
-def format_errors(error: ValidationError) -> str:
-    """Writes one line per problem, named by its environment variable, with its description.
+def _format_errors(error: ValidationError) -> str:
+    """Writes the name, the problem and the description of each incorrect setting.
 
     Args:
         error: The validation error from `Settings`.
 
     Returns:
-        The message to show on start.
+        The message to show.
     """
-    accepted = _env_names()
+    accepted = _environment_names()
     lines = ["Invalid configuration (set these in the environment, in .env or in the config files):"]
     for problem in error.errors():
         loc = problem["loc"]
@@ -168,17 +164,17 @@ def format_errors(error: ValidationError) -> str:
         else:
             lines.append(f"  {name}: {problem['msg']} (got {problem['input']!r})")
         lines.append(f"    {description}")
+
     return "\n".join(lines)
 
 
-def _env_names() -> dict[str, tuple[str, str | None]]:
-    """Maps every accepted environment name to the name shown in errors, and its description.
+def _environment_names() -> dict[str, tuple[str, str | None]]:
+    """Finds the current name and the description for each accepted environment variable.
 
-    A field may have more than one name. The first is the current one. The rest are old names
-    that still work. Error messages use the current name.
+    A setting can have old names that are still accepted. Messages show the current name.
 
     Returns:
-        Each accepted name, in upper case, mapped to the current name and the field description.
+        The current name and the description, for each accepted name.
     """
     accepted: dict[str, tuple[str, str | None]] = {}
     for field_name, field in Settings.model_fields.items():
@@ -192,6 +188,7 @@ def _env_names() -> dict[str, tuple[str, str | None]]:
         canonical = names[0]
         for name in [*names, field_name.upper()]:
             accepted[name] = (canonical, field.description)
+
     return accepted
 
 

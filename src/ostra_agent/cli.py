@@ -2,128 +2,130 @@ import argparse
 import json
 import logging
 import sys
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.logging import RichHandler
 
+if TYPE_CHECKING:
+    from ostra_agent.models import Answer, Resource
+
 
 def main() -> int:
-    """Runs the research agent from the command line and prints the answer and links.
+    """Runs the agent from the command line and prints the answer and the links.
 
-    When page notes exist, the guide or summary is printed first, then the ranked links.
-    With `--json`, stdout stays a JSON array of resources so existing consumers keep
-    working. The written answer is printed only in the text output. Logs go to stderr,
-    so the JSON output on stdout stays valid. The `-v` flag also shows the logs of the
-    libraries.
-
-    Settings are loaded after the arguments are parsed, so `--help` works without a
-    configured environment. A gateway or Langfuse failure prints one line and returns 1.
+    The agent loads after the arguments are read. Thus `--help` operates without a configuration.
 
     Returns:
-        The exit code: 0 when the agent finds links or `--json` is set, 1 when it finds none
-        or a model or connection call fails.
+        The exit code. 0 if the run is successful, 1 if it fails or finds no links.
+    """
+    args = _parse_arguments()
+    _configure_logging(args.verbose)
+
+    from ostra_agent.config import settings
+    from ostra_agent.errors import to_user_facing_error
+
+    if args.model:
+        settings.gateway_model = args.model
+    max_links = settings.max_links if args.max_links is None else args.max_links
+    try:
+        from ostra_agent.graph import research_run
+        from ostra_agent.tracing import flush
+
+        resources, answer = research_run(args.topic, max_links)
+        flush()
+    except Exception as error:
+        failure = to_user_facing_error(error)
+        if failure is None:
+            raise
+        print(failure, file=sys.stderr)
+
+        return 1
+
+    if args.json:
+        print(json.dumps([resource.model_dump() for resource in resources], indent=2))
+
+        return 0
+    if answer:
+        _print_answer(answer)
+    if not resources:
+        print("No results found.", file=sys.stderr)
+
+        return 1
+    _print_links(resources)
+
+    return 0
+
+
+def _parse_arguments() -> argparse.Namespace:
+    """Reads the arguments from the command line.
+
+    Returns:
+        The arguments.
     """
     parser = argparse.ArgumentParser(description="Find good articles and docs for learning a topic.")
     parser.add_argument("topic", help="What you want to learn about")
     parser.add_argument("--model", help="Model id on the AI gateway (default: $GATEWAY_MODEL)")
     parser.add_argument(
-        "-n",
-        "--max-links",
-        type=int,
-        default=None,
-        help="How many links to return (default: $RESEARCH_MAX_LINKS)",
+        "-n", "--max-links", type=int, help="How many links to return (default: $RESEARCH_MAX_LINKS)"
     )
     parser.add_argument("--json", action="store_true", help="Print a JSON array of resources")
-    parser.add_argument("-v", "--verbose", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument("-v", "--verbose", action="store_true", help="Show the logs of the libraries too")
 
-    import ssl
+    return parser.parse_args()
 
-    import httpx
-    import openai
 
-    from ostra_agent.config import settings
-    from ostra_agent.errors import UserFacingError, gateway_failure, langfuse_connection_failure
-    from ostra_agent.tracing import flush
+def _configure_logging(verbose: bool) -> None:
+    """Sends the logs to stderr. Thus stdout contains only the results.
 
+    Args:
+        verbose: True to show the logs of the libraries too.
+    """
     logging.basicConfig(
-        level=logging.INFO if args.verbose else logging.WARNING,
+        level=logging.INFO if verbose else logging.WARNING,
         format="%(message)s",
         handlers=[RichHandler(console=Console(stderr=True), rich_tracebacks=True)],
     )
     logging.getLogger("ostra_agent").setLevel(logging.INFO)
-    if args.model:
-        settings.gateway_model = args.model
-
-    max_links = settings.max_links if args.max_links is None else args.max_links
-    try:
-        # Inside the try: importing the graph connects to Postgres when DATABASE_URL is set.
-        from ostra_agent.graph import research_run
-
-        resources, answer = research_run(args.topic, max_links)
-        flush()
-    except UserFacingError as error:
-        print(error, file=sys.stderr)
-        return 1
-    except openai.APIError as error:
-        message = gateway_failure(
-            error,
-            url=str(settings.gateway_base_url).rstrip("/"),
-            model=settings.gateway_model,
-        )
-        print(message, file=sys.stderr)
-        return 1
-    except (httpx.HTTPError, ssl.SSLError) as error:
-        print(
-            langfuse_connection_failure(
-                error, url=str(settings.langfuse_base_url).rstrip("/"), action="finish the run"
-            ),
-            file=sys.stderr,
-        )
-        return 1
-
-    if args.json:
-        json.dump([resource.model_dump() for resource in resources], sys.stdout, indent=2)
-        print()
-        return 0
-    if answer is not None:
-        print_answer(answer)
-    if not resources:
-        print("No results found.", file=sys.stderr)
-        return 1
-    for number, resource in enumerate(resources, 1):
-        print(f"{number}. [{resource.kind}] {resource.title}\n   {resource.url}\n   {resource.reason}\n")
-    return 0
 
 
-def print_answer(answer: object) -> None:
-    """Prints a guide or summary to stdout, before the link list.
+def _print_answer(answer: "Answer") -> None:
+    """Prints a guide or a summary.
 
     Args:
-        answer: The cleaned Answer from the write_answer step.
+        answer: The answer from the agent.
     """
-    from ostra_agent.models import Answer
-
-    if not isinstance(answer, Answer):
-        return
     print(answer.overview.text)
-    if answer.overview.sources:
-        indexes = ", ".join(str(index) for index in answer.overview.sources)
-        print(f"Sources: {indexes}")
+    _print_sources(answer.overview.sources)
     print()
-    if answer.format == "guide":
-        for number, step in enumerate(answer.steps, 1):
-            print(f"{number}. {step.title}")
-            print(f"   {step.explanation}")
-            if step.try_this:
-                print(f"   Try this: {step.try_this}")
-            if step.sources:
-                indexes = ", ".join(str(index) for index in step.sources)
-                print(f"   Sources: {indexes}")
-            print()
-    if answer.next_topics:
-        print("Next topics: " + "; ".join(answer.next_topics))
+    for number, step in enumerate(answer.steps, 1):
+        print(f"{number}. {step.title}\n   {step.explanation}")
+        if step.try_this:
+            print(f"   Try this: {step.try_this}")
+        _print_sources(step.sources, indent="   ")
         print()
+    if answer.next_topics:
+        print(f"Next topics: {'; '.join(answer.next_topics)}\n")
+
+
+def _print_sources(sources: list[int], indent: str = "") -> None:
+    """Prints the source numbers in one line.
+
+    Args:
+        sources: The numbers of the links.
+        indent: The text to put before the line.
+    """
+    print(f"{indent}Sources: {', '.join(str(source) for source in sources)}")
+
+
+def _print_links(resources: "list[Resource]") -> None:
+    """Prints the links as a numbered list.
+
+    Args:
+        resources: The links, with the best link first.
+    """
+    for number, resource in enumerate(resources, 1):
+        print(f"{number}. [{resource.kind}] {resource.title}\n   {resource.url}\n   {resource.reason}\n")
 
 
 if __name__ == "__main__":
