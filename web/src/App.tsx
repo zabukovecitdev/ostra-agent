@@ -10,6 +10,7 @@ import {
 import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { CodeBlocks } from '@/components/CodeBlocks'
 import { SourceMarkdownViewer } from '@/components/SourceMarkdownViewer'
 import { SourcesSidebar, sourceElementId } from '@/components/SourcesSidebar'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
 import { locale, t, type Locale } from '@/i18n'
 import { nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
-import { useResearch, type Answer, type ResearchState, type Step } from '@/lib/research'
+import { useResearch, type Answer, type CodeBlock, type ResearchState, type Step } from '@/lib/research'
 import { cn } from '@/lib/utils'
 
 const LOCALE_CODES = ['en', 'sl', 'de', 'es'] as const satisfies readonly Locale[]
@@ -605,6 +606,7 @@ function AnswerView({
           <SummaryCard
             text={answer.overview.text}
             sources={answer.overview.sources}
+            code={answer.overview.code}
             sourceCount={sourceCount}
             onCite={onCite}
           />
@@ -928,20 +930,23 @@ function GuideStepNav({
 function SummaryCard({
   text,
   sources,
+  code,
   sourceCount,
   onCite,
 }: {
   text: string
   sources: number[]
+  code?: CodeBlock[]
   sourceCount: number
   onCite: (index: number) => void
 }) {
   return (
-    <div className="border-border bg-card border-t-brand shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] rounded-xl border border-t-[3px] px-5 py-5">
+    <div className="border-border bg-card border-t-brand shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-18px_rgb(0_0_0/0.18)] space-y-3 rounded-xl border border-t-[3px] px-5 py-5">
       <p className="text-foreground text-base leading-relaxed text-pretty">
         {text}
         <Citations sources={validSourceIndexes(sources, sourceCount)} onCite={onCite} />
       </p>
+      <CodeBlocks blocks={code} />
     </div>
   )
 }
@@ -973,6 +978,7 @@ export function GuideStepCard({
         <h2 className="text-foreground text-lg leading-snug font-semibold">{step.title}</h2>
       </div>
       <p className="text-foreground/85 text-sm leading-relaxed text-pretty">{step.explanation}</p>
+      <CodeBlocks blocks={step.code} />
       {step.try_this && (
         <div className="bg-practice border-practice-border border-l-practice-accent rounded-[12px] border border-l-4 px-3.5 py-3">
           <p className="text-practice-foreground mb-1.5 text-[11px] font-semibold tracking-wide uppercase">

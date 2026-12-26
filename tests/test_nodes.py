@@ -9,6 +9,7 @@ from ostra_agent.crawler import Page
 from ostra_agent.errors import UserFacingError
 from ostra_agent.models import (
     Answer,
+    CodeBlock,
     FetchedSource,
     GuideStep,
     NotesContent,
@@ -20,6 +21,7 @@ from ostra_agent.models import (
     Selection,
 )
 from ostra_agent.nodes.answering import write_answer
+from ostra_agent.nodes.code_blocks import find_code_blocks
 from ostra_agent.nodes.planning import expand_topics, plan
 from ostra_agent.nodes.reading import (
     _notes_from_page,
@@ -900,3 +902,60 @@ def test_write_answer_filters_uncited_steps_before_the_seven_step_cap(fake_model
         "Keep four",
     ]
     assert all(step.sources for step in result.steps)
+
+
+def test_find_code_blocks_reads_fences_and_inline_commands():
+    markdown = (
+        "Run `uv sync --locked` and see `main`.\n\n"
+        "```python title=app.py\nif x:\n    run()\n```\n\n"
+        "1. Install:\n\n   ```bash\n   npm ci\n   ```\n\n"
+        "```\nnpm ci\n```\n\n```\n```\n\n"
+        f"```\n{'x' * 1001}\n```\n"
+    )
+
+    assert find_code_blocks(markdown) == [
+        CodeBlock(language="", text="uv sync --locked"),
+        CodeBlock(language="python", text="if x:\n    run()"),
+        CodeBlock(language="bash", text="npm ci"),
+    ]
+
+
+def test_extract_notes_keeps_the_exact_code_that_the_model_selects(fake_model):
+    model = fake_model(
+        NotesContent(summary="s", key_points=[], steps=[], pitfalls=[], code_numbers=[2, 2, 9, 0])
+    )
+    markdown = "```bash\nnpm ci\n```\n\n```bash\nnpm test\n```"
+
+    notes = extract_notes({"topic": "x", "fetched_sources": [fetched(1, markdown=markdown)]})["page_notes"]
+
+    assert notes[0].code == [CodeBlock(language="bash", text="npm test")]
+    assert "code: code 1:\nnpm ci\n\ncode 2:\nnpm test" in prompt_user_text(model)
+
+
+def test_write_answer_adds_the_selected_code_from_all_pages(fake_model):
+    install = CodeBlock(language="bash", text="cargo add tokio")
+    example = CodeBlock(language="rust", text="async fn main() {}")
+    steps = [
+        GuideStep(title=title, explanation="e", sources=[1], code_numbers=numbers)
+        for title, numbers in [("a", [1]), ("b", [2, 7]), ("c", [])]
+    ]
+    model = fake_model(Answer(format="guide", overview=Overview(text="o", sources=[1]), steps=steps))
+    notes = [
+        page_notes(1).model_copy(update={"code": [install]}),
+        page_notes(2),
+        page_notes(3).model_copy(update={"code": [example]}),
+    ]
+
+    answer = write_answer({"topic": "x", "page_notes": notes})["answer"]
+
+    assert [step.code for step in answer.steps] == [[install], [example], []]
+    assert "code 2:\nasync fn main() {}" in prompt_user_text(model)
+
+
+def test_answer_code_is_hidden_from_the_model_and_code_numbers_from_the_api():
+    step_schema = Answer.model_json_schema()["$defs"]["GuideStep"]["properties"]
+    step = GuideStep(title="t", explanation="e", sources=[1], code_numbers=[1])
+
+    assert "code_numbers" in step_schema
+    assert "code" not in step_schema
+    assert "code_numbers" not in step.model_dump()

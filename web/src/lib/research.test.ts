@@ -102,9 +102,15 @@ describe('parseAnswer', () => {
     expect(
       parseAnswer({
         format: 'guide',
-        overview: { text: 'Intro.', sources: [1, 2, 2] },
+        overview: { text: 'Intro.', sources: [1, 2, 2], code: 'x' },
         steps: [
-          { title: 'One', explanation: 'First.', try_this: 'Try.', sources: [1] },
+          {
+            title: 'One',
+            explanation: 'First.',
+            try_this: 'Try.',
+            sources: [1],
+            code: [{ language: 'bash', text: 'npm ci' }, { text: 'npm test' }, { text: '' }, null],
+          },
           { title: 'Two', explanation: 'Second.', try_this: '', sources: [2] },
           { title: 'Three', explanation: 'Third.', sources: [1, 99] },
         ],
@@ -112,11 +118,20 @@ describe('parseAnswer', () => {
       }),
     ).toEqual({
       format: 'guide',
-      overview: { text: 'Intro.', sources: [1, 2] },
+      overview: { text: 'Intro.', sources: [1, 2], code: [] },
       steps: [
-        { title: 'One', explanation: 'First.', try_this: 'Try.', sources: [1] },
-        { title: 'Two', explanation: 'Second.', try_this: '', sources: [2] },
-        { title: 'Three', explanation: 'Third.', try_this: '', sources: [1, 99] },
+        {
+          title: 'One',
+          explanation: 'First.',
+          try_this: 'Try.',
+          sources: [1],
+          code: [
+            { language: 'bash', text: 'npm ci' },
+            { language: '', text: 'npm test' },
+          ],
+        },
+        { title: 'Two', explanation: 'Second.', try_this: '', sources: [2], code: [] },
+        { title: 'Three', explanation: 'Third.', try_this: '', sources: [1, 99], code: [] },
       ],
       next_topics: ['Next'],
     })
@@ -132,7 +147,7 @@ describe('parseAnswer', () => {
       }),
     ).toEqual({
       format: 'summary',
-      overview: { text: 'Short summary.', sources: [2] },
+      overview: { text: 'Short summary.', sources: [2], code: [] },
       steps: [],
       next_topics: ['Tokio'],
     })

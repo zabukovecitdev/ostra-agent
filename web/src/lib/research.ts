@@ -43,10 +43,17 @@ export function trackResources(resources: Resource[]): TrackedResource[] {
   }))
 }
 
+/** A code block or a command, copied from a page without changes. */
+export type CodeBlock = {
+  language: string
+  text: string
+}
+
 /** Opening text of the final answer, with 1-based source indexes. */
 export type Overview = {
   text: string
   sources: number[]
+  code?: CodeBlock[]
 }
 
 /** One step in a learning guide. */
@@ -55,6 +62,7 @@ export type GuideStep = {
   explanation: string
   try_this: string
   sources: number[]
+  code?: CodeBlock[]
 }
 
 /**
@@ -141,6 +149,7 @@ export function parseAnswer(payload: unknown): Answer | null {
   const overview: Overview = {
     text: overviewRaw.text.trim(),
     sources: numberList(overviewRaw.sources),
+    code: codeBlockList(overviewRaw.code),
   }
   const steps = Array.isArray(data.steps) ? data.steps.flatMap((step) => parseGuideStep(step) ?? []) : []
   const next_topics = stringList(data.next_topics)
@@ -340,7 +349,24 @@ function parseGuideStep(value: unknown): GuideStep | null {
     explanation: step.explanation,
     try_this: typeof step.try_this === 'string' ? step.try_this : '',
     sources: numberList(step.sources),
+    code: codeBlockList(step.code),
   }
+}
+
+/**
+ * Keeps the code blocks that have text.
+ *
+ * @param value The `code` value from the API.
+ * @returns The correct code blocks in the same order.
+ */
+function codeBlockList(value: unknown): CodeBlock[] {
+  if (!Array.isArray(value)) return []
+
+  return value.flatMap((item: Partial<CodeBlock> | null) =>
+    typeof item?.text === 'string' && item.text
+      ? [{ language: typeof item.language === 'string' ? item.language : '', text: item.text }]
+      : [],
+  )
 }
 
 /** Keeps positive integers in order and drops duplicates. */
