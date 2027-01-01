@@ -254,7 +254,7 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
       return failWithNotice(state, topic, 'service_unreachable')
     case 'done':
       if (state.phase !== 'running') return state
-      if (state.resources) return finishWithResources(state, topic)
+      if (state.resources?.length) return finishWithResources(state, topic)
       return { phase: 'error', topic, steps: state.steps, code: 'no_result' }
   }
 }

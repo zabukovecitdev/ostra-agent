@@ -33,10 +33,13 @@ export function useThreads(showRun: (run: ResearchRun | null) => void) {
   const [current, setCurrent] = useState<Thread | null>(null)
   const [shownRunId, setShownRunId] = useState<string | null>(null)
   const latestLoad = useRef(0)
+  const latestRefresh = useRef(0)
 
   const refresh = useCallback(async () => {
+    const thisRefresh = ++latestRefresh.current
     try {
-      setThreads(await fetchThreads())
+      const list = await fetchThreads()
+      if (thisRefresh === latestRefresh.current) setThreads(list)
     } catch {
       showProblem(t.errors.service_unreachable)
     }
@@ -97,6 +100,12 @@ export function useThreads(showRun: (run: ResearchRun | null) => void) {
     setShownRunId(null)
   }, [])
 
+  const forgetCurrent = useCallback(() => {
+    writeAddress(null, 'replace')
+    setCurrent(null)
+    void refresh()
+  }, [refresh])
+
   const showSaved = useCallback(
     async (id: string) => {
       const thisLoad = ++latestLoad.current
@@ -121,7 +130,7 @@ export function useThreads(showRun: (run: ResearchRun | null) => void) {
     return () => window.removeEventListener('popstate', followAddress)
   }, [load, refresh])
 
-  return { threads, current, shownRunId, open, remove, select, prepareSearch, showSaved }
+  return { threads, current, shownRunId, open, remove, select, prepareSearch, showSaved, forgetCurrent }
 }
 
 /**
@@ -131,6 +140,7 @@ export function useThreads(showRun: (run: ResearchRun | null) => void) {
  * @returns The state for the page. It has no steps, because the log is not saved.
  */
 export function savedRunState(run: ResearchRun): ResearchState {
+  if (run.resources.length === 0) return { phase: 'error', topic: run.topic, steps: [], code: 'no_result' }
   const resources = trackResources(run.resources).map((resource, position) => {
     const page = run.fetched_sources.find((source) => source.index === position + 1)
     if (!page) return resource

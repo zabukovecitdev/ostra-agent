@@ -178,4 +178,44 @@ describe('threads', () => {
     expect(await screen.findByText(t.threads.deleteFailed)).toBeTruthy()
     expect(screen.getByTitle('go')).toBeTruthy()
   })
+
+  it('starts a new thread after a search in a thread that was deleted in another tab', async () => {
+    render(createElement(App))
+    await user.click(await screen.findByTitle('go'))
+    await screen.findByText('About go.')
+    saved = []
+    await user.type(screen.getByLabelText(t.topicLabel), 'channels{Enter}')
+    stream.send('error', { code: 'thread_not_found', message: '' })
+
+    await waitFor(() => expect(screen.queryByTitle('go')).toBeNull())
+    await user.type(screen.getByLabelText(t.topicLabel), '{Enter}')
+    expect(stream.url).not.toContain('thread_id')
+  })
+
+  it('ignores a list that arrives after a newer list', async () => {
+    render(createElement(App))
+    await screen.findByTitle('go')
+    const lateLists: (() => void)[] = []
+    vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
+      const response = await fakeApi(url, options)
+      if (url.endsWith('/threads')) await new Promise<void>((resolve) => lateLists.push(resolve))
+
+      return response
+    })
+    await confirmDelete('go')
+    await confirmDelete('rust')
+    await waitFor(() => expect(lateLists).toHaveLength(2))
+    await act(async () => lateLists[1]!())
+    await act(async () => lateLists[0]!())
+
+    expect(screen.queryByTitle('rust')).toBeNull()
+  })
+
+  it('tells that a saved search has no links', async () => {
+    saved = [{ id: 't4', title: 'empty', runs: [{ ...makeRun('r5', 'empty'), resources: [], answer: null }] }]
+    render(createElement(App))
+    await user.click(await screen.findByTitle('empty'))
+
+    expect((await screen.findAllByText(new RegExp(t.errors.no_result.title))).length).toBeGreaterThan(0)
+  })
 })

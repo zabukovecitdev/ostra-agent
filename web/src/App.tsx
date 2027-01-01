@@ -67,7 +67,8 @@ export default function App() {
     },
     [reset, show],
   )
-  const { threads, current, shownRunId, open, remove, select, prepareSearch, showSaved } = useThreads(showRun)
+  const { threads, current, shownRunId, open, remove, select, prepareSearch, showSaved, forgetCurrent } =
+    useThreads(showRun)
   const idle = state.phase === 'idle'
   const running = state.phase === 'running'
   const resources = !idle && 'resources' in state ? state.resources : undefined
@@ -85,6 +86,10 @@ export default function App() {
     const { title, description } = t.errors[state.code]
     toast.error(title, { id: 'research-error', description, duration: 10_000 })
   }, [state])
+
+  useEffect(() => {
+    if (state.phase === 'error' && state.code === 'thread_not_found') forgetCurrent()
+  }, [state, forgetCurrent])
 
   useEffect(() => {
     setHighlight(null)
