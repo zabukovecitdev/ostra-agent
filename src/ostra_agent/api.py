@@ -26,7 +26,7 @@ app = FastAPI(title="ostra-agent", version="0.1.0")
 
 @app.get("/research/stream", response_class=EventSourceResponse)
 def research_stream(
-    topic: str = Query(min_length=1, max_length=300, description="What to learn about"),
+    topic: str = Query(pattern=r"\S", max_length=300, description="What to learn about"),
     max_links: int = Query(settings.max_links, ge=1, le=50, description="How many links to return"),
     thread_id: UUID | None = None,
 ) -> Iterator[ServerSentEvent]:
