@@ -12,6 +12,7 @@ export const errorCodes = [
   'langfuse_unreachable',
   'langfuse_prompt_missing',
   'langfuse_error',
+  'thread_not_found',
   'internal',
   'service_unreachable',
   'no_result',
@@ -139,6 +140,21 @@ export type Messages = {
   closeToast: string
   notificationsLabel: string
   opensInNewTab: string
+  threads: {
+    label: string
+    /** Button that opens the list on a narrow screen. */
+    show: string
+    new: string
+    empty: string
+    /** Accessible name for the searches of the open thread. */
+    searches: string
+    deleteThread: (title: string) => string
+    confirmDelete: string
+    deleteNote: string
+    cancel: string
+    delete: string
+    deleteFailed: string
+  }
   errors: Record<ErrorCode, { title: string; description: string }>
 }
 

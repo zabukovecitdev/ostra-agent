@@ -127,7 +127,8 @@ export type ResearchEvent =
   | { type: 'disconnect' }
   | { type: 'done' }
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
+/** The address of the API. Empty if the page and the API have the same address. */
+export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
 
 const stages: Stage[] = ['exploring', 'planning', 'searching', 'ranking', 'reading', 'writing']
 
@@ -253,7 +254,7 @@ export function applyResearchEvent(state: ResearchState, topic: string, event: R
       return failWithNotice(state, topic, 'service_unreachable')
     case 'done':
       if (state.phase !== 'running') return state
-      if (state.resources) return finishWithResources(state, topic)
+      if (state.resources?.length) return finishWithResources(state, topic)
       return { phase: 'error', topic, steps: state.steps, code: 'no_result' }
   }
 }
@@ -398,6 +399,9 @@ export function stringList(value: unknown): string[] {
   return out
 }
 
+/** The thread for a search, and what to do when the search is saved. */
+export type SearchThread = { id?: string; onSaved: (id: string) => void }
+
 /**
  * Runs one research request against `GET /research/stream` and folds its
  * Server-Sent Events into a single state object.
@@ -414,12 +418,13 @@ export function useResearch(maxLinks = 10) {
   useEffect(() => close, [close])
 
   const start = useCallback(
-    (rawTopic: string) => {
+    (rawTopic: string, thread: SearchThread) => {
       const topic = rawTopic.trim()
       if (!topic) return
       close()
 
       const params = new URLSearchParams({ topic, max_links: String(maxLinks) })
+      if (thread.id) params.set('thread_id', thread.id)
       const source = new EventSource(`${API_BASE}/research/stream?${params}`)
       sourceRef.current = source
       let finished = false
@@ -504,6 +509,11 @@ export function useResearch(maxLinks = 10) {
         update({ type: 'answer', answer })
       })
 
+      source.addEventListener('thread', (e) => {
+        const payload = readEventData(e) as { id?: string } | null
+        if (sourceRef.current === source && payload?.id) thread.onSaved(payload.id)
+      })
+
       // The API's own `error` event carries a code and an English message. The page
       // shows the code's text in the reader's language and logs the English one.
       // EventSource also fires a plain `error` (no data) when the connection drops,
@@ -541,7 +551,15 @@ export function useResearch(maxLinks = 10) {
     setState({ phase: 'idle' })
   }, [close])
 
-  return { state, start, reset }
+  const show = useCallback(
+    (saved: ResearchState) => {
+      close()
+      setState(saved)
+    },
+    [close],
+  )
+
+  return { state, start, reset, show }
 }
 
 function hostLabel(url: string): string {
