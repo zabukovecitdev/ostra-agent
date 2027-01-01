@@ -163,7 +163,7 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent, monkeypatch):
     types = [event for event, _ in events]
     assert types == [
         *["status", "topics", "status", "plan", "status"],
-        *["search", "search", "search", "search", "status", "result", "done"],
+        *["search", "search", "search", "search", "status", "result", "thread", "done"],
     ]
     assert [data["stage"] for event, data in events if event == "status"] == [
         "exploring",
@@ -177,7 +177,7 @@ def test_stream_reports_progress_and_ends_with_results(fake_agent, monkeypatch):
     assert sorted(data["query"] for data in searches) == ["a tutorial", "b docs", "rust", "tokio"]
     assert [data["done"] for data in searches] == [1, 2, 3, 4]
     assert all(data["total"] == 4 for data in searches)
-    assert len(events[-2][1]["resources"]) == 2
+    assert len(events[-3][1]["resources"]) == 2
     assert "read" not in types
     assert "answer" not in types
     assert "writing" not in [data.get("stage") for event, data in events if event == "status"]
@@ -473,3 +473,17 @@ def test_stream_keeps_links_when_all_fetched_pages_fail(fake_agent, monkeypatch)
 
 def sentence_count(text: str) -> int:
     return len([part for part in text.replace("?", ".").replace("!", ".").split(".") if part.strip()])
+
+
+def test_stream_adds_a_second_search_to_the_same_thread(fake_agent, monkeypatch):
+    monkeypatch.setattr(settings, "ostra_crawler_mcp_url", None)
+    first = parse_sse(client.get("/research/stream", params={"topic": "rust"}).text)
+    thread_id = dict(first)["thread"]["id"]
+    second = parse_sse(
+        client.get("/research/stream", params={"topic": "rust async", "thread_id": thread_id}).text
+    )
+
+    assert dict(second)["thread"]["id"] == thread_id
+    thread = client.get(f"/research/threads/{thread_id}").json()
+    assert thread["title"] == "rust"
+    assert [run["topic"] for run in thread["runs"]] == ["rust", "rust async"]

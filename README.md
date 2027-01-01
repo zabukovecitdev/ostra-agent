@@ -45,8 +45,8 @@ flowchart TD
 7. **write_answer**: when notes exist, the model writes one guide or short summary that cites those notes by
    index. Learning or how-to topics get a step-by-step guide; short what-is topics get a summary.
    Each step can show code blocks from the notes, which the model also selects by number.
-8. **remember**: the run (topic, related topics, resources) is saved as a memory of the user in `USER_ID`.
-   See [Memory](#memory).
+8. **remember**: the run (topic, related topics, links, crawled pages and answer) is saved in a thread of the
+   user in `USER_ID`. See [Threads](#threads) and [Memory](#memory).
 
 ## How the code fits together
 
@@ -66,6 +66,7 @@ so reading them in this order works:
 | `search.py` | Search step: `SearchHit`, `search_searxng()`, `search_duckduckgo()`, and `search_web()` which falls back between them |
 | `crawler.py` | `fetch_page()`: reads one page as Markdown through ostra-crawler's MCP tool (langchain-mcp-adapters) |
 | `models.py` | The pydantic shapes: `Resource`, `FetchedSource`, `NotesContent`, `PageNotes`, `Answer`, and the model's answers `RelatedTopics`, `SearchPlan`, `Selection` |
+| `threads.py` | The threads of a user: list, read, save a search, delete |
 | `nodes/state.py` | The values that the steps share: `ResearchInput`, `State`, `SearchTask` |
 | `nodes/planning.py` | `expand_topics` and `plan` |
 | `nodes/searching.py` | `send_to_search`, `run_search` and `rank` |
@@ -133,7 +134,8 @@ uv run ostra-agent-api --host 127.0.0.1 --port 8000
 curl -N "http://localhost:8000/research/stream?topic=rust+async&max_links=5"
 ```
 
-`GET /research/stream` takes `topic` (required) and `max_links` (1 to 50, default `$RESEARCH_MAX_LINKS`).
+`GET /research/stream` takes `topic` (required), `max_links` (1 to 50, default `$RESEARCH_MAX_LINKS`) and
+`thread_id` (the thread to add the search to; without it, the search starts a new [thread](#threads)).
 Events arrive in this order:
 
 | Event | Data |
@@ -150,6 +152,7 @@ Events arrive in this order:
 | `read` | `{"index": 1, "url": "...", "ok": true, "done": 1, "total": 3, "markdown": "# ...", "error": ""}`, one per page as each finishes (same condition). `index` is the 1-based ranked position. `markdown` is the full crawled Markdown from ostra-crawler (not capped by `RESEARCH_MAX_PAGE_CHARS`; that limit applies only when notes are extracted for the model). On failure, `ok` is false, `markdown` is empty, and `error` holds the reason |
 | `status` | `{"stage": "writing"}`, only when short notes were extracted from at least one page |
 | `answer` | `{"format": "guide"|"summary", "overview": {"text", "sources", "code"}, "steps": [...], "next_topics": [...]}`, only when writing produced a usable answer. Source indexes match the numbered links in `result`. The overview and each step have a `code` list of `{"language", "text"}`, which can be empty |
+| `thread` | `{"id": "..."}`, when the search is saved. `id` is the thread that has the search |
 | `error` | `{"code": "langfuse_auth", "message": "..."}`, only if something failed |
 | `done` | `{}`, always last |
 
@@ -169,6 +172,7 @@ text in the reader's language. The `message` is the same English line the CLI pr
 | `langfuse_prompt_missing` | A prompt with the `production` label is missing (run `scripts/upload_prompts.py`) |
 | `langfuse_prompt_type` | A prompt labelled `production` exists but is not `type="chat"` (delete the text prompt in the Langfuse UI, then run `scripts/upload_prompts.py`) |
 | `langfuse_error` | Langfuse answered a prompt fetch with another error |
+| `thread_not_found` | The `thread_id` does not exist or the thread was deleted |
 | `internal` | Anything else. The message is generic and the details are only in the API log |
 
 From a browser:
@@ -179,6 +183,21 @@ es.addEventListener("search", (e) => console.log("searched", JSON.parse(e.data))
 es.addEventListener("result", (e) => console.log(JSON.parse(e.data).resources));
 es.addEventListener("done", () => es.close()); // otherwise EventSource reconnects
 ```
+
+### Threads
+
+A thread is one or more searches that belong together. The first completed search makes the thread, and its topic
+is the title. A failed search is not saved. The CLI saves each run as a new thread. Each search is independent: the
+agent does not use the earlier searches of the thread.
+
+| Request | What it does |
+| --- | --- |
+| `GET /research/threads` | Lists the 100 threads used last: `[{"id", "title", "updated_at"}, ...]` |
+| `GET /research/threads/{id}` | Returns `{"id", "title", "runs"}`. Each run has the topic, the links, the crawled pages and the answer. The oldest run is first |
+| `DELETE /research/threads/{id}` | Hides the thread. Returns 204 |
+
+Delete is a soft delete: it sets `deleted_at`, and the thread and its searches stay in the store. Nothing erases
+them later. A thread that does not exist or is deleted gives 404.
 
 `GET /healthz` returns `{"status": "ok"}`. Interactive docs are at `/docs`.
 The API has no authentication, so keep it on a trusted network or behind a reverse proxy.
@@ -289,8 +308,10 @@ of the `RESEARCH_*` settings. They still work.
 ## Memory
 
 Each run is checkpointed by its thread id, and when it finishes the `remember` step saves it in the
-LangGraph store under the namespace `("users", USER_ID, "research")`, keyed by the run's thread id.
-Each memory holds the topic, the related topics, the resources and `created_at`.
+LangGraph store under the namespace `("users", USER_ID, "research")`, keyed by the run's id.
+Each memory holds the topic, the related topics, the links, the crawled pages, the answer, `created_at` and the
+`thread_id` of its [thread](#threads). The threads are in the namespace `("users", USER_ID, "threads")`, with a
+`title` and `deleted_at`. Runs from before threads existed have no thread, so no list shows them.
 
 With `DATABASE_URL` set, both go to Postgres (`PostgresSaver` and `PostgresStore`, tables created on start).
 Without it they stay in memory and are lost when the process ends.

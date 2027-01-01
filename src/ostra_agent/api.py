@@ -3,16 +3,21 @@ import logging
 import os
 from collections.abc import Iterator
 from typing import Any
+from uuid import UUID, uuid4
 
 import uvicorn
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from ostra_agent.config import settings
-from ostra_agent.errors import to_user_facing_error
-from ostra_agent.graph import new_run_config, research_graph
+from ostra_agent.errors import UserFacingError, to_user_facing_error
+from ostra_agent.graph import new_run_config, research_graph, research_store
+from ostra_agent.models import Thread, ThreadSummary
 from ostra_agent.nodes.reading import pages_to_fetch
 from ostra_agent.nodes.state import ResearchInput
+from ostra_agent.threads import delete_thread, get_thread, list_threads, thread_exists
+
+THREAD_NOT_FOUND = "This thread does not exist or was deleted."
 
 log = logging.getLogger(__name__)
 
@@ -23,22 +28,68 @@ app = FastAPI(title="ostra-agent", version="0.1.0")
 def research_stream(
     topic: str = Query(min_length=1, max_length=300, description="What to learn about"),
     max_links: int = Query(settings.max_links, ge=1, le=50, description="How many links to return"),
+    thread_id: UUID | None = None,
 ) -> Iterator[ServerSentEvent]:
     """Streams the progress of one research run. The README lists the events.
 
     Args:
         topic: The topic of the user.
         max_links: The maximum number of links to return.
+        thread_id: The thread for this search. None starts a new thread.
 
     Yields:
         One event for each completed step. The last event is always `done`.
     """
     topic = topic.strip()
     try:
-        yield from _run_events(topic, max_links)
+        yield from _run_events(topic, max_links, thread_id)
     except Exception as error:
         yield _error_event(topic, error)
     yield ServerSentEvent(event="done", data={})
+
+
+@app.get("/research/threads")
+def read_threads() -> list[ThreadSummary]:
+    """Lists the threads of the user.
+
+    Returns:
+        The threads that are not deleted. The thread that was used last is first.
+    """
+    return list_threads(research_store, settings.user_id)
+
+
+@app.get("/research/threads/{thread_id}")
+def read_thread(thread_id: UUID) -> Thread:
+    """Reads one thread with its searches.
+
+    Args:
+        thread_id: The id of the thread.
+
+    Returns:
+        The thread, with the oldest search first.
+
+    Raises:
+        HTTPException: If the thread does not exist or is deleted.
+    """
+    thread = get_thread(research_store, settings.user_id, str(thread_id))
+    if thread is None:
+        raise HTTPException(status_code=404, detail=THREAD_NOT_FOUND)
+
+    return thread
+
+
+@app.delete("/research/threads/{thread_id}", status_code=204)
+def remove_thread(thread_id: UUID) -> None:
+    """Hides a thread from the user. The data stays in the store.
+
+    Args:
+        thread_id: The id of the thread.
+
+    Raises:
+        HTTPException: If the thread does not exist or is already deleted.
+    """
+    if not delete_thread(research_store, settings.user_id, str(thread_id)):
+        raise HTTPException(status_code=404, detail=THREAD_NOT_FOUND)
 
 
 @app.get("/healthz")
@@ -60,21 +111,28 @@ def main() -> None:
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=False)
 
 
-def _run_events(topic: str, max_links: int) -> Iterator[ServerSentEvent]:
+def _run_events(topic: str, max_links: int, thread_id: UUID | None) -> Iterator[ServerSentEvent]:
     """Runs the agent and gives the events of each step.
 
     Args:
         topic: The topic of the user.
         max_links: The maximum number of links to return.
+        thread_id: The thread for this search. None starts a new thread.
 
     Yields:
-        The events in the sequence of the run.
+        The events in the sequence of the run. The `thread` event tells that the search is saved.
+
+    Raises:
+        UserFacingError: If the thread does not exist or is deleted.
     """
+    if thread_id and not thread_exists(research_store, settings.user_id, str(thread_id)):
+        raise UserFacingError(THREAD_NOT_FOUND, "thread_not_found")
+    research_thread_id = str(thread_id or uuid4())
     yield _status_event("exploring")
     start: ResearchInput = {"topic": topic, "max_links": max_links}
     searches = {"done": 0, "total": 0}
     for mode, payload in research_graph.stream(
-        start, config=new_run_config(), stream_mode=["updates", "custom"]
+        start, config=new_run_config(research_thread_id), stream_mode=["updates", "custom"]
     ):
         if not isinstance(payload, dict):
             continue
@@ -83,6 +141,7 @@ def _run_events(topic: str, max_links: int) -> Iterator[ServerSentEvent]:
             continue
         for step, output in payload.items():
             yield from _step_events(step, output or {}, searches)
+    yield ServerSentEvent(event="thread", data={"id": research_thread_id})
 
 
 def _custom_events(payload: dict[str, Any]) -> Iterator[ServerSentEvent]:
