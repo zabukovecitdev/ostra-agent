@@ -30,6 +30,18 @@ def research_namespace(user_id: str) -> tuple[str, ...]:
     return ("users", user_id, "research")
 
 
+def threads_namespace(user_id: str) -> tuple[str, ...]:
+    """Gives the place in the store for the threads of one user.
+
+    Args:
+        user_id: The id of the user.
+
+    Returns:
+        The namespace for the store.
+    """
+    return ("users", user_id, "threads")
+
+
 def open_memory() -> tuple[BaseCheckpointSaver[str], BaseStore]:
     """Opens the checkpointer and the long-term memory.
 

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -143,3 +144,31 @@ class Answer(BaseModel):
         default_factory=list,
         description="Related topics to learn next.",
     )
+
+
+class ResearchRun(BaseModel):
+    """One completed search, as the long-term memory keeps it."""
+
+    id: str
+    topic: str
+    related_topics: list[str]
+    resources: list[Resource]
+    fetched_sources: list[FetchedSource]
+    answer: Answer | None
+    created_at: datetime
+
+
+class ThreadSummary(BaseModel):
+    """One line in the list of threads. The title is the topic of the first search."""
+
+    id: str
+    title: str
+    updated_at: datetime
+
+
+class Thread(BaseModel):
+    """A thread with its searches. The oldest search is first."""
+
+    id: str
+    title: str
+    runs: list[ResearchRun]

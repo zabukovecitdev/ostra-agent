@@ -51,17 +51,26 @@ def research_run(topic: str, max_links: int = settings.max_links) -> tuple[list[
     return resources, answer
 
 
-def new_run_config() -> RunnableConfig:
+def new_run_config(research_thread_id: str | None = None) -> RunnableConfig:
     """Makes the configuration for one new run.
 
-    Each run has a new thread id. Thus it does not get the search results of an earlier run.
+    LangGraph uses `thread_id` for the checkpoints. Each run has a new one. Thus it does not get the
+    search results of an earlier run. `research_thread_id` is the thread that the user sees.
+
+    Args:
+        research_thread_id: The thread of the user for this run. None starts a new thread.
 
     Returns:
         The configuration, with tracing, the thread id and the user id.
     """
     run_id = str(uuid4())
+    configurable = {
+        "thread_id": run_id,
+        "user_id": settings.user_id,
+        "research_thread_id": research_thread_id or run_id,
+    }
 
-    return {**run_config(run_id), "configurable": {"thread_id": run_id, "user_id": settings.user_id}}
+    return {**run_config(run_id), "configurable": configurable}
 
 
 def build_research_agent(
@@ -98,4 +107,5 @@ def build_research_agent(
     return builder.compile(checkpointer=checkpointer, store=store)
 
 
-research_graph = build_research_agent(*open_memory())
+research_checkpointer, research_store = open_memory()
+research_graph = build_research_agent(research_checkpointer, research_store)
