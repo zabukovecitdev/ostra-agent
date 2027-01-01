@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from time import sleep
 from uuid import uuid4
 
 import pytest
@@ -108,3 +110,38 @@ def test_stream_refuses_a_deleted_thread(store):
 
     assert "event: error" in response.text
     assert "thread_not_found" in response.text
+
+
+def test_a_delete_during_the_save_of_a_search_is_not_lost(store, monkeypatch):
+    save_run(store, "me", "t1", make_run("rust"))
+    read = InMemoryStore.get
+    delays = iter([0.1])
+
+    def slow_first_get(*args):
+        item = read(*args)
+        sleep(next(delays, 0))
+
+        return item
+
+    monkeypatch.setattr(InMemoryStore, "get", slow_first_get)
+    with ThreadPoolExecutor() as pool:
+        pool.submit(save_run, store, "me", "t1", make_run("rust async"))
+        sleep(0.03)
+        pool.submit(delete_thread, store, "me", "t1")
+
+    assert list_threads(store, "me") == []
+
+
+def test_saves_a_page_with_characters_that_postgres_refuses(store):
+    run = make_run("rust\0")
+    run.fetched_sources[0].markdown = "a\0b \ud800 \\u0000"
+    save_run(store, "me", "t1", run)
+
+    thread = get_thread(store, "me", "t1")
+    assert thread is not None
+    assert thread.title == "rust"
+    assert thread.runs[0].fetched_sources[0].markdown == "ab ? \\u0000"
+
+
+def test_stream_refuses_a_blank_topic():
+    assert client.get("/research/stream", params={"topic": "   "}).status_code == 422
