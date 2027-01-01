@@ -100,6 +100,19 @@ export const es: Messages = {
   closeToast: 'Cerrar',
   notificationsLabel: 'Notificaciones',
   opensInNewTab: 'Se abre en una pestaña nueva',
+  threads: {
+    label: 'Hilos',
+    show: 'Mostrar hilos',
+    new: 'Nuevo hilo',
+    empty: 'Aún no hay hilos.',
+    searches: 'Búsquedas de este hilo',
+    deleteThread: (title) => `Eliminar el hilo «${title}»`,
+    confirmDelete: '¿Eliminar este hilo?',
+    deleteNote: 'Desaparece de la lista, con todas sus búsquedas.',
+    cancel: 'Cancelar',
+    delete: 'Eliminar',
+    deleteFailed: 'No se pudo eliminar el hilo',
+  },
   errors: {
     gateway_auth: {
       title: 'La pasarela de IA rechazó la clave de API',
@@ -132,6 +145,10 @@ export const es: Messages = {
     langfuse_error: {
       title: 'Langfuse no pudo enviar un prompt',
       description: 'Revisa LANGFUSE_BASE_URL en .env. El registro de la API tiene los detalles.',
+    },
+    thread_not_found: {
+      title: 'Este hilo ya no existe',
+      description: 'Se eliminó. Inicia un hilo nuevo.',
     },
     internal: {
       title: 'El servicio de investigación tuvo un error inesperado',

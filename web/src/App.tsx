@@ -7,18 +7,20 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { Check, ChevronDown, CircleAlert, Search } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, PanelLeft, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { CodeBlocks } from '@/components/CodeBlocks'
 import { SourceMarkdownViewer } from '@/components/SourceMarkdownViewer'
 import { SourcesSidebar, sourceElementId } from '@/components/SourcesSidebar'
+import { THREADS_SIDEBAR_ID, ThreadSearches, ThreadsSidebar } from '@/components/ThreadsSidebar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Toaster } from '@/components/ui/sonner'
 import { locale, t, type Locale } from '@/i18n'
 import { nextSourceHighlight, type SourceHighlight } from '@/lib/highlight'
 import { useResearch, type Answer, type CodeBlock, type ResearchState, type Step } from '@/lib/research'
+import { savedRunState, useThreads, type ResearchRun } from '@/lib/threads'
 import { cn } from '@/lib/utils'
 
 const LOCALE_CODES = ['en', 'sl', 'de', 'es'] as const satisfies readonly Locale[]
@@ -55,7 +57,17 @@ export default function App() {
   const [highlight, setHighlight] = useState<SourceHighlight | null>(null)
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const [selectedSource, setSelectedSource] = useState<number | null>(null)
-  const { state, start } = useResearch()
+  const { state, start, reset, show } = useResearch()
+  const showRun = useCallback(
+    (run: ResearchRun | null) => {
+      setTopic('')
+      setSearchKey((n) => n + 1)
+      if (run) show(savedRunState(run))
+      else reset()
+    },
+    [reset, show],
+  )
+  const { threads, current, shownRunId, open, remove, select, prepareSearch, showSaved } = useThreads(showRun)
   const idle = state.phase === 'idle'
   const running = state.phase === 'running'
   const resources = !idle && 'resources' in state ? state.resources : undefined
@@ -104,7 +116,8 @@ export default function App() {
 
   function beginSearch(value: string) {
     setSearchKey((n) => n + 1)
-    start(value)
+    prepareSearch()
+    start(value, { id: current?.id, onSaved: showSaved })
   }
 
   function submit(e: FormEvent) {
@@ -138,7 +151,15 @@ export default function App() {
   return (
     <div className="bg-background flex h-dvh flex-col overflow-hidden">
       <header className="border-border bg-card/80 flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-sm">
-        <p className="text-foreground min-w-0 truncate text-sm font-semibold tracking-tight">
+        <button
+          type="button"
+          popoverTarget={THREADS_SIDEBAR_ID}
+          aria-label={t.threads.show}
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-brand -ml-1 rounded-md p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none xl:hidden"
+        >
+          <PanelLeft className="size-5" aria-hidden />
+        </button>
+        <p className="text-foreground mr-auto min-w-0 truncate text-sm font-semibold tracking-tight">
           <span className="text-brand">{t.brandName}</span>
           <span className="text-muted-foreground mx-1.5 font-normal" aria-hidden>
             /
@@ -162,11 +183,21 @@ export default function App() {
       </header>
 
       <div className="flex min-h-0 w-full flex-1">
+        <ThreadsSidebar
+          threads={threads}
+          currentId={current?.id}
+          running={running}
+          onOpen={open}
+          onDelete={(id) => void remove(id)}
+        />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <h1 className="sr-only">{t.pageTitle}</h1>
 
           <div ref={centerScrollRef} className="min-h-0 flex-1 overflow-y-auto py-6">
             <div className="mx-auto w-full max-w-[45rem] px-4 sm:px-6">
+              {current && (
+                <ThreadSearches runs={current.runs} shownId={shownRunId} running={running} onSelect={select} />
+              )}
               {idle ? (
                 <p className="text-muted-foreground mx-auto max-w-md pt-[18vh] text-center text-sm text-balance">
                   {t.intro}
@@ -186,7 +217,7 @@ export default function App() {
             </div>
           </div>
 
-          {!idle && (
+          {!idle && (running || state.phase === 'error' || state.steps.length > 0) && (
             <div className="mx-auto w-full max-w-[45rem] px-4 sm:px-6">
               <StatusLogBar
                 key={`status-${searchKey}`}

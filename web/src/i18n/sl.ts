@@ -141,6 +141,19 @@ export const sl: Messages = {
   closeToast: 'Zapri',
   notificationsLabel: 'Obvestila',
   opensInNewTab: 'Odpre se v novem zavihku',
+  threads: {
+    label: 'Niti',
+    show: 'Prikaži niti',
+    new: 'Nova nit',
+    empty: 'Ni še nobene niti.',
+    searches: 'Iskanja v tej niti',
+    deleteThread: (title) => `Izbriši nit »${title}«`,
+    confirmDelete: 'Izbrišem to nit?',
+    deleteNote: 'Nit z vsemi iskanji izgine s seznama.',
+    cancel: 'Prekliči',
+    delete: 'Izbriši',
+    deleteFailed: 'Niti ni bilo mogoče izbrisati',
+  },
   errors: {
     gateway_auth: {
       title: 'AI prehod je zavrnil API ključ',
@@ -173,6 +186,10 @@ export const sl: Messages = {
     langfuse_error: {
       title: 'Langfuse ni poslal poziva',
       description: 'Preveri LANGFUSE_BASE_URL v .env. Podrobnosti so v dnevniku API-ja.',
+    },
+    thread_not_found: {
+      title: 'Ta nit ne obstaja več',
+      description: 'Bila je izbrisana. Začni novo nit.',
     },
     internal: {
       title: 'Raziskovalna storitev je naletela na nepričakovano napako',

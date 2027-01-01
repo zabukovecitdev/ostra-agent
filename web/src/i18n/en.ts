@@ -97,6 +97,19 @@ export const en: Messages = {
   closeToast: 'Close',
   notificationsLabel: 'Notifications',
   opensInNewTab: 'Opens in a new tab',
+  threads: {
+    label: 'Threads',
+    show: 'Show threads',
+    new: 'New thread',
+    empty: 'No threads yet.',
+    searches: 'Searches in this thread',
+    deleteThread: (title) => `Delete thread “${title}”`,
+    confirmDelete: 'Delete this thread?',
+    deleteNote: 'It disappears from the list, with all its searches.',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    deleteFailed: 'Could not delete the thread',
+  },
   errors: {
     gateway_auth: {
       title: 'The AI gateway rejected the API key',
@@ -129,6 +142,10 @@ export const en: Messages = {
     langfuse_error: {
       title: 'Langfuse could not send a prompt',
       description: 'Check LANGFUSE_BASE_URL in .env. The API log has the details.',
+    },
+    thread_not_found: {
+      title: 'This thread no longer exists',
+      description: 'It was deleted. Start a new thread.',
     },
     internal: {
       title: 'The research service hit an unexpected error',

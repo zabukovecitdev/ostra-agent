@@ -206,7 +206,9 @@ If that proxy is nginx, the `X-Accel-Buffering: no` header the API sends already
 ## Web app
 
 `web/` is a small React app (Vite, Tailwind, shadcn/ui): one search field, an orb while the
-agent works, each finished step as it arrives, then the list of links.
+agent works, each finished step as it arrives, then the list of links. The list of [threads](#threads) is on the
+left; on a narrow screen, a button in the header opens it. The address has the open thread (`?thread=...`). A search
+adds to the open thread, and **New thread** starts an empty one.
 
 ```bash
 cd web

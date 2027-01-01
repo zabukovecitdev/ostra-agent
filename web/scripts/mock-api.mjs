@@ -8,6 +8,7 @@
 //
 // It sends the same Server-Sent Events as GET /research/stream, with delays.
 // Topics that match /learn|how to/i get a guide; other topics get a short summary.
+import { randomUUID } from 'node:crypto'
 import http from 'node:http'
 
 const port = Number(process.env.PORT ?? 8000)
@@ -119,10 +120,50 @@ function sampleMarkdown(resource, index) {
   ].join('\n')
 }
 
+/** The saved threads, with the thread that was used last first. They are lost when the mock stops. */
+const threads = []
+
+/**
+ * Answers the requests that list, open and delete threads.
+ *
+ * @param req The request.
+ * @param res The response.
+ * @param id The id of the thread. Undefined for the list.
+ */
+function answerThreads(req, res, id) {
+  const sendJson = (value) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
+  const visible = threads.filter((thread) => !thread.deleted)
+  if (!id) return sendJson(visible.map(({ id, title, updated_at }) => ({ id, title, updated_at })))
+  const thread = visible.find((item) => item.id === id)
+  if (!thread) return res.writeHead(404).end()
+  if (req.method !== 'DELETE') return sendJson(thread)
+  thread.deleted = true
+  res.writeHead(204).end()
+}
+
+/**
+ * Saves a completed search in its thread.
+ *
+ * @param threadId The id of the thread. Null makes a new thread.
+ * @param run The search, without its id.
+ * @returns The id of the thread.
+ */
+function saveRun(threadId, run) {
+  const position = threads.findIndex((item) => item.id === threadId)
+  const thread = position < 0 ? { id: randomUUID(), title: run.topic, runs: [] } : threads.splice(position, 1)[0]
+  thread.runs.push({ id: randomUUID(), ...run })
+  thread.updated_at = new Date().toISOString()
+  threads.unshift(thread)
+
+  return thread.id
+}
+
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x')
     if (url.pathname === '/healthz') return res.end('{"status":"ok"}')
+    const threadPath = url.pathname.match(/^\/research\/threads(?:\/([^/]+))?$/)
+    if (threadPath) return answerThreads(req, res, threadPath[1])
     if (url.pathname !== '/research/stream') return res.writeHead(404).end()
 
     const topic = url.searchParams.get('topic') ?? 'rust async'
@@ -163,6 +204,7 @@ http
       return res.end()
     }
 
+    const run = { topic, related_topics: related, resources: picked, fetched_sources: [], answer: null }
     if (!noAnswer) {
       send('status', { stage: 'reading' })
       const toRead = picked.slice(0, Math.min(3, picked.length))
@@ -171,21 +213,17 @@ http
         // Ranked index matches the 1-based position in the result list.
         const index = picked.indexOf(resource) + 1
         const ok = i !== 1
-        send('read', {
-          index,
-          url: resource.url,
-          ok,
-          done: i + 1,
-          total: toRead.length,
-          markdown: ok ? sampleMarkdown(resource, index) : '',
-          error: ok ? '' : 'Mock crawl failed: page was not ready in time',
-        })
+        const markdown = ok ? sampleMarkdown(resource, index) : ''
+        const error = ok ? '' : 'Mock crawl failed: page was not ready in time'
+        run.fetched_sources.push({ index, url: resource.url, title: resource.title, markdown, error })
+        send('read', { index, url: resource.url, ok, done: i + 1, total: toRead.length, markdown, error })
       }
       send('status', { stage: 'writing' })
       await sleep(1200)
-      const answer = /learn|how to/i.test(topic) ? guideAnswer() : summaryAnswer()
-      send('answer', answer)
+      run.answer = /learn|how to/i.test(topic) ? guideAnswer() : summaryAnswer()
+      send('answer', run.answer)
     }
+    send('thread', { id: saveRun(url.searchParams.get('thread_id'), run) })
 
     send('done', {})
     res.end()

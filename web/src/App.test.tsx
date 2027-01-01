@@ -28,8 +28,14 @@ import App, {
   isNarrowSourcesViewport,
 } from './App'
 
+beforeEach(() => {
+  window.history.replaceState(null, '', '/')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json([])))
+})
+
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
 })
 
 const resourceBase: Resource = {
@@ -824,7 +830,7 @@ describe('Progress remount on search', () => {
     const input = screen.getByLabelText(t.topicLabel)
     fireEvent.change(input, { target: { value: 'what is tokio' } })
     await user.click(screen.getByRole('button', { name: t.search }))
-    expect(start).toHaveBeenCalledWith('what is tokio')
+    expect(start).toHaveBeenCalledWith('what is tokio', expect.anything())
 
     useResearchMock.mockReturnValue({
       state: {
@@ -1090,7 +1096,7 @@ describe('guide search resets one-step view', () => {
     // Same topic again: submitting bumps searchKey so Progress remounts.
     await user.type(screen.getByLabelText(t.topicLabel), 'learn rust async')
     await user.click(screen.getByRole('button', { name: t.search }))
-    expect(start).toHaveBeenCalledWith('learn rust async')
+    expect(start).toHaveBeenCalledWith('learn rust async', expect.anything())
 
     useResearchMock.mockReturnValue({
       state: {
@@ -1487,7 +1493,7 @@ describe('SourceMarkdownViewer integration', () => {
       answer: summary,
     })
     render(createElement(App))
-    const pane = document.querySelector('.min-h-0.flex-1.overflow-y-auto') as HTMLDivElement | null
+    const pane = document.querySelector('main .overflow-y-auto') as HTMLDivElement | null
     expect(pane).not.toBeNull()
     Object.defineProperty(pane!, 'scrollTop', { value: 240, writable: true, configurable: true })
     expect(pane!.scrollTop).toBe(240)

@@ -99,6 +99,19 @@ export const de: Messages = {
   closeToast: 'Schließen',
   notificationsLabel: 'Benachrichtigungen',
   opensInNewTab: 'Öffnet in einem neuen Tab',
+  threads: {
+    label: 'Threads',
+    show: 'Threads anzeigen',
+    new: 'Neuer Thread',
+    empty: 'Noch keine Threads.',
+    searches: 'Suchen in diesem Thread',
+    deleteThread: (title) => `Thread „${title}“ löschen`,
+    confirmDelete: 'Diesen Thread löschen?',
+    deleteNote: 'Er verschwindet mit allen Suchen aus der Liste.',
+    cancel: 'Abbrechen',
+    delete: 'Löschen',
+    deleteFailed: 'Der Thread konnte nicht gelöscht werden',
+  },
   errors: {
     gateway_auth: {
       title: 'Das KI-Gateway hat den API-Schlüssel abgelehnt',
@@ -131,6 +144,10 @@ export const de: Messages = {
     langfuse_error: {
       title: 'Langfuse konnte keinen Prompt senden',
       description: 'Prüfe LANGFUSE_BASE_URL in .env. Details stehen im Log der API.',
+    },
+    thread_not_found: {
+      title: 'Dieser Thread existiert nicht mehr',
+      description: 'Er wurde gelöscht. Starte einen neuen Thread.',
     },
     internal: {
       title: 'Im Recherchedienst ist ein unerwarteter Fehler aufgetreten',
